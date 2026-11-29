@@ -1,7 +1,7 @@
 {
   "name": "golive-check",
-  "version": "1.1.1",
-  "description": "Check a website before it goes live: HTTPS, security headers, leaked files, keys in JavaScript, email (SPF/DMARC), WordPress plugins, shop payments, SEO, privacy (India DPDP) and RTL. One command, zero dependencies.",
+  "version": "1.2.0",
+  "description": "Check a website before it goes live: HTTPS, security headers, leaked files, keys in JavaScript, email (SPF/DMARC), WordPress plugins, shop payments, broken links, speed, SEO, privacy (India DPDP) and RTL. One command, zero dependencies.",
   "type": "module",
   "bin": {
     "golive-check": "bin/golive-check.js"
@@ -40,7 +40,11 @@
     "ecommerce",
     "spf",
     "dmarc",
-    "subdomain-takeover"
+    "subdomain-takeover",
+    "broken-links",
+    "crawler",
+    "pagespeed",
+    "core-web-vitals"
   ],
   "author": "Manish Jangra (https://manishjangra.life)",
   "license": "MIT",

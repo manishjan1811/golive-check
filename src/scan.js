@@ -13,11 +13,13 @@ import * as doors from './checks/doors.js';
 import * as cms from './checks/cms.js';
 import * as payments from './checks/payments.js';
 import * as seo from './checks/seo.js';
+import * as pages from './checks/pages.js';
+import * as speed from './checks/speed.js';
 import * as privacy from './checks/privacy.js';
 import * as language from './checks/language.js';
 import * as backend from './checks/backend.js';
 
-const MODULES = [https, domain, security, code, files, doors, cms, payments, seo, privacy, language, backend];
+const MODULES = [https, domain, security, code, files, doors, cms, payments, seo, pages, speed, privacy, language, backend];
 export const GROUPS = MODULES.map((m) => m.group);
 
 export class ScanError extends Error {}
@@ -112,11 +114,11 @@ function buildHeaderFix(ctx) {
 
 /**
  * Check one website. Returns a plain object: the results, the score and the verdict.
- * opts: { deep, only, maxJs, timeout, maxRequests, onGroup }
- * For tests: { dns, rdapBase, wpApi } replace the real DNS resolver and public APIs.
+ * opts: { deep, only, maxJs, pages, psi, psiKey, timeout, maxRequests, onGroup }
+ * For tests: { dns, rdapBase, wpApi, psiBase } replace the real DNS resolver and public APIs.
  */
 export async function scan(input, opts = {}) {
-  const o = { timeout: 15, maxRequests: 250, maxJs: 40, deep: false, only: null, onGroup: null, ...opts };
+  const o = { timeout: 15, maxRequests: 800, maxJs: 40, pages: 25, deep: false, psi: false, only: null, onGroup: null, ...opts };
   const startedAt = new Date();
   const client = createClient({ timeout: o.timeout * 1000, maxRequests: o.maxRequests });
   const target = normalizeTarget(input);
@@ -197,6 +199,9 @@ export async function scan(input, opts = {}) {
     requests: client.count,
     platform: { id: ctx.platform, name: PLATFORMS[ctx.platform] },
     site: ctx.site,
+    pages: ctx.crawlPromise
+      ? (await ctx.crawlPromise).pages.map((p) => ({ url: p.finalUrl || p.url, status: p.status || p.error, ms: p.ms, title: p.title || null, noindex: !!p.noindex, inSitemap: !!p.inSitemap }))
+      : [],
     deep: o.deep,
     groups,
     results: ctx.results,

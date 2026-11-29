@@ -115,13 +115,13 @@ function goodSite(req, res, host) {
     res.writeHead(status, { ...base, 'content-type': type, ...(gzip ? { 'content-encoding': 'gzip' } : {}), ...extra });
     res.end(data);
   };
-  const page = (title, main) => `<!doctype html>
+  const page = (title, main, desc = 'Gentle dental care in Jaipur: check-ups, cleaning, fillings and braces. Book a visit online in under a minute.') => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
-<meta name="description" content="Gentle dental care in Jaipur: check-ups, cleaning, fillings and braces. Book a visit online in under a minute.">
+<meta name="description" content="${desc}">
 <link rel="canonical" href="${origin}${path}">
 <link rel="icon" href="/favicon.svg">
 <meta property="og:title" content="${title}">
@@ -142,7 +142,7 @@ ${main}
         'text/html; charset=utf-8',
         page(
           'Sharma Dental Clinic | Dentist in Jaipur',
-          `<h1>Gentle dental care in Jaipur</h1><p>Check-ups, cleaning, fillings and braces for the whole family. Open six days a week, with evening slots for working people. Book a visit online in under a minute, or call the clinic.</p><img src="/clinic.jpg" alt="The clinic reception">`,
+          `<h1>Gentle dental care in Jaipur</h1><p>Check-ups, cleaning, fillings and braces for the whole family. Open six days a week, with evening slots for working people. Book a visit online in under a minute, or call the clinic.</p><img src="/clinic.jpg" alt="The clinic reception" width="800" height="500">`,
         ),
         { 'set-cookie': 'session=demo123; Path=/; HttpOnly; SameSite=Lax' },
       );
@@ -155,19 +155,26 @@ ${main}
           `<h1>Privacy policy</h1><p>We collect your name, phone number and appointment details only to book and manage your visits. We do not sell your data and we do not use tracking cookies.</p>
 <p>You can withdraw your consent at any time by writing to us, and we will stop using your data, except where the law requires us to keep records.</p>
 <p>Questions about your personal data? Contact our Grievance Officer at privacy@sharmadental.example. If you are not happy with our answer, you can complain to the Data Protection Board of India.</p>`,
+          'How Sharma Dental Clinic collects, uses and protects your personal data, and how to withdraw consent.',
         ),
       );
+    case '/contact':
+      return send(
+        200,
+        'text/html; charset=utf-8',
+        page('Contact | Sharma Dental Clinic', '<h1>Contact us</h1><p>Call or WhatsApp us, or visit the clinic on MI Road, Jaipur. We answer within one working day.</p>', 'Phone, WhatsApp and address of Sharma Dental Clinic on MI Road, Jaipur.'),
+      );
     case '/assets/app.js':
-      return send(200, 'application/javascript', 'document.documentElement.classList.add("js");');
+      return send(200, 'application/javascript', 'document.documentElement.classList.add("js");', { 'cache-control': 'public, max-age=31536000, immutable' });
     case '/favicon.svg':
-      return send(200, 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/></svg>');
+      return send(200, 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/></svg>', { 'cache-control': 'public, max-age=604800' });
     case '/robots.txt':
       return send(200, 'text/plain', `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`);
     case '/sitemap.xml':
       return send(
         200,
         'application/xml',
-        `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin}/</loc></url><url><loc>${origin}/privacy</loc></url></urlset>`,
+        `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin}/</loc></url><url><loc>${origin}/privacy</loc></url><url><loc>${origin}/contact</loc></url></urlset>`,
       );
     case '/.well-known/security.txt':
       return send(200, 'text/plain', `Contact: mailto:security@sharmadental.example\nExpires: ${new Date(Date.now() + 200 * 86400000).toISOString()}\n`);
@@ -224,7 +231,26 @@ ${main}
   switch (path) {
     case '/':
       return send(200, 'text/html; charset=utf-8', page('Jaipur Cotton Shirts | Handmade block-print shirts',
-        '<h1>Handmade cotton shirts</h1><p>Block-printed in Jaipur. Free shipping across India.</p><a href="/shop/">Shop</a> <a href="/cart/">Cart</a> <a href="/product/blue-shirt/">Blue shirt</a> <button>Add to cart</button>'));
+        '<h1>Handmade cotton shirts</h1><p>Block-printed in Jaipur. Free shipping across India.</p><img src="/wp-content/uploads/hero.jpg" alt="Shirts"><a href="/shop/">Shop</a> <a href="/cart/">Cart</a> <a href="/product/blue-shirt/">Blue shirt</a> <a href="/old-offer/">Diwali offer</a> <a href="/about">About</a> <a href="/my-account/">My account</a> <a href="/?add-to-cart=12">Quick buy</a> <a href="/wp-login.php?action=logout">Log out</a> <a href="https://partner-shop.invalid/">Our partner</a> <button>Add to cart</button>'));
+    case '/shop/':
+      return send(200, 'text/html; charset=utf-8', page('Jaipur Cotton Shirts | Handmade block-print shirts', '<h1>Shop</h1><a href="/product/blue-shirt/">Blue shirt</a>'));
+    case '/cart/':
+      return send(200, 'text/html; charset=utf-8', page('Cart | Jaipur Cotton Shirts', '<h1>Cart</h1>', '<meta name="robots" content="noindex, follow">'));
+    case '/about':
+      return send(301, 'text/html', '', { location: '/about/' });
+    case '/about/':
+      return send(200, 'text/html; charset=utf-8', page('About | Jaipur Cotton Shirts', '<h1>About us</h1><p>A family workshop in Sanganer since 1998.</p>'));
+    case '/my-account/':
+      return send(200, 'text/html; charset=utf-8', page('My account', '<h1>My account</h1>'));
+    case '/robots.txt':
+      return send(200, 'text/plain', `User-agent: *\nDisallow: /my-account/\nSitemap: http://${host}/sitemap.xml\n`);
+    case '/sitemap.xml':
+      return send(200, 'application/xml', `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['/', '/shop/', '/cart/', '/product/blue-shirt/', '/discontinued/'].map((p) => `<url><loc>http://${host}${p}</loc></url>`).join('')}</urlset>`);
+    case '/wp-content/uploads/hero.jpg': {
+      const img = Buffer.alloc(1_400_000);
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': img.length });
+      return res.end(req.method === 'HEAD' ? undefined : img);
+    }
     case '/product/blue-shirt/':
       return send(200, 'text/html; charset=utf-8', page('Blue shirt | Jaipur Cotton Shirts', '<h1>Blue shirt</h1>',
         '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Blue shirt"}</script>'));

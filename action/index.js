@@ -21,6 +21,7 @@ async function run() {
   const deep = input('deep', 'false').toLowerCase() === 'true';
   const reportPath = input('report', 'golive-report.html');
   const preparedBy = input('prepared-by');
+  const pages = Math.max(0, Math.min(200, parseInt(input('pages', '25'), 10) || 0));
 
   if (!url) {
     console.log('::error title=GoLive Check::The "url" input is required');
@@ -35,7 +36,7 @@ async function run() {
 
   let report;
   try {
-    report = await scan(url, { deep });
+    report = await scan(url, { deep, pages, psiKey: process.env.PAGESPEED_API_KEY || null, psi: !!process.env.PAGESPEED_API_KEY });
   } catch (e) {
     console.log(`::error title=GoLive Check::${escData(e.message)}`);
     process.exitCode = 1;

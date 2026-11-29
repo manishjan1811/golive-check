@@ -51,6 +51,7 @@ export function createClient({ timeout = 15000, maxRequests = 250, userAgent = U
         },
         signal: AbortSignal.timeout(t),
       });
+      const ttfb = Date.now() - started;
       const h = {};
       res.headers.forEach((v, k) => {
         h[k] = v;
@@ -92,6 +93,7 @@ export function createClient({ timeout = 15000, maxRequests = 250, userAgent = U
         size,
         truncated,
         location,
+        ttfb,
         ms: Date.now() - started,
       };
     } catch (e) {

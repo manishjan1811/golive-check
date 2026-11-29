@@ -37,6 +37,8 @@ Ye site ko waise dekhta hai jaise ek anjaan visitor, Google aur ek attacker dekh
 
 - 🧭 **Site ka type pehchanta hai:** online shop, WordPress, web app ya simple website, aur usi ke hisaab se checks chalata hai
 - 🔑 **Wo galtiyan pakadta hai jo nuksaan karti hain:** public `.env` file, JavaScript ke andar Stripe ya Supabase ki secret key, staging se bacha hua `noindex`, privacy policy ka na hona
+- 🕸 **Sirf home page nahi, poori site padhta hai:** broken links, ek jaise titles, Google se chhupe pages, sitemap ki galtiyan
+- ⚡ **Speed check karta hai:** slow server, bhaari images, page rokne wali scripts, caching, HTTP/2, aur chaaho to Google PageSpeed scores
 - 📄 **Client ke liye report deta hai:** ek HTML file, jisme score hai, aur saaf list ki kya fix karna hai aur kyun
 - 🧩 **Tumhare host ke hisaab se copy-paste fix:** Vercel, Netlify, Cloudflare, nginx, Apache ya LiteSpeed (Hostinger), Next.js aur Express
 - 🇮🇳 **India aur Gulf ke liye ready:** DPDP privacy notice ke hints, aur Arabic / Urdu sites ke liye right-to-left (RTL) checks
@@ -119,7 +121,7 @@ Har problem ko teen me se ek rang milta hai:
 
 ## 🔍 Kya kya check hota hai
 
-11 groups me 60 se zyada checks. Har check batata hai kya mila, kyun zaroori hai, aur kaise fix karein.
+13 groups me 80 se zyada checks. Har check batata hai kya mila, kyun zaroori hai, aur kaise fix karein.
 
 Pehle GoLive Check pehchanta hai ki site kis type ki hai, aur us type ke zaroori checks jod deta hai:
 
@@ -141,7 +143,9 @@ Pehle GoLive Check pehchanta hai ki site kis type ki hai, aur us type ke zaroori
 | 🚪 **Admin & API doors** | phpMyAdmin, Adminer, Spring Boot actuator, Laravel Telescope, debug consoles, Swagger / OpenAPI docs, GraphQL introspection, public admin login pages |
 | 🧩 **CMS & plugins** | WordPress core, plugin aur theme versions (wordpress.org se compare), dikhte usernames, `xmlrpc.php`, khula setup page; Joomla, Drupal aur Magento ke version leaks |
 | 💳 **Payments & policies** | Live site pe test payment keys ya sandbox (Stripe, Razorpay, PayPal, Cashfree, PhonePe, Paytm, PayU), refund / shipping / terms / contact pages, price ke saath Product data |
-| 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, HTML me text, h1, alt text, asli 404 page, bacha hua "Lorem ipsum", structured data, compression, JavaScript size |
+| 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, HTML me text, h1, alt text, asli 404 page, bacha hua "Lorem ipsum", structured data |
+| 🕸 **All pages** | Sitemap aur links se 25 pages tak padhta hai (safely: robots.txt maanta hai, logout, delete ya add-to-cart links kabhi nahi kholta). Site ke andar aur dusri sites ke broken links, redirect se hokar jaate links, missing ya repeat titles aur descriptions, har page pe h1, sitemap me noindex pages, canonical, http:// files, alt text, sitemap ke toote addresses |
+| ⚡ **Speed** | Server response time, HTML size, 300 KB se badi images, bina width / height ya lazy loading wali images, page rokne wali scripts, browser caching, HTTP/2 aur HTTP/3, font display, third-party scripts, compression, JavaScript size. `--psi` ke saath Google PageSpeed score aur Core Web Vitals |
 | 🍪 **Privacy & consent** | Privacy policy link, consent se pehle chalne wale trackers (Google Analytics, Meta Pixel, Clarity, Hotjar…), India DPDP notice basics, privacy-friendly YouTube embeds |
 | 🌐 **Language & RTL** | `lang` set hai aur text se match karta hai, Arabic, Urdu aur Hebrew ke liye `dir="rtl"`, UTF-8, `hreflang` links |
 
@@ -175,6 +179,21 @@ Ye kabhi kuch likhta nahi, aur tumhare database functions kabhi call nahi karta.
 
 > [!IMPORTANT]
 > `--deep` sirf **apne** project pe ya likhit permission ke saath chalao: ye sirf website ko nahi, database ko bhi requests bhejta hai.
+
+### Google speed scores (optional)
+
+`--psi` lagao to Google PageSpeed ka mobile score aur asli visitors ke Core Web Vitals (LCP, INP, CLS) bhi milenge. Google ki free shared quota aksar khatam rehti hai, isliye apni free key bana lo:
+
+1. [Google Cloud Console](https://console.cloud.google.com/apis/library/pagespeedonline.googleapis.com) kholo aur **PageSpeed Insights API** on karo
+2. **APIs & Services → Credentials → Create credentials → API key** pe jao
+3. Apni key ke saath check chalao:
+
+```bash
+npx github:manishjan1811/golive-check example.com --psi-key YOUR_KEY
+```
+
+> [!NOTE]
+> `--psi` ke saath page ka address Google ki PageSpeed service ko jaata hai, jo test ke liye page kholti hai. Baaki har request ki list experts section ke "Ye kya bhejta hai" me hai.
 
 <br>
 
@@ -216,9 +235,10 @@ Job summary me score aur must-fix list dikhti hai, aur har problem ek annotation
 | `fail-on` | `high` | Is level ya usse bure pe job fail karo: `critical`, `high`, `medium`, `low` ya `none` |
 | `deep` | `false` | Supabase / Firebase deep check bhi chalao |
 | `report` | `golive-report.html` | HTML report kahan save ho |
+| `pages` | `25` | Kitne pages padhne hain (`0` = sirf home page) |
 | `prepared-by` | | Report pe dikhne wala naam |
 
-Outputs: `score`, `verdict` (`ready`, `almost` ya `not-ready`), `must-fix`, `should-fix` aur `report`.
+Outputs: `score`, `verdict` (`ready`, `almost` ya `not-ready`), `must-fix`, `should-fix` aur `report`. PageSpeed scores ke liye repository secret `PAGESPEED_API_KEY` banao aur step me `env: PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}` do.
 
 <br>
 
@@ -283,6 +303,14 @@ Record ka naam ekdam sahi hai ya nahi check karo (Cloudflare pe `_dmarc`, `_dmar
 </details>
 
 <details>
+<summary><b>Check me bahut time lagta hai</b></summary>
+<br>
+
+Ye 25 pages tak padhta hai aur har link check karta hai. Jaldi check ke liye `--pages 5` lagao, ya sirf home page ke liye `--pages 0`.
+
+</details>
+
+<details>
 <summary><b>Terminal me rang ajeeb dikhte hain</b></summary>
 <br>
 
@@ -310,6 +338,9 @@ golive-check <website> [options]
   --only <groups>        https, domain, security, code, files, doors, cms, payments,
                          seo, privacy, language, backend
   --prepared-by <name>   HTML report pe dikhne wala naam
+  --pages <number>       All pages aur Speed ke liye kitne pages (default 25, 0 = home page)
+  --psi                  Google PageSpeed scores bhi lao (free API key chahiye)
+  --psi-key <key>        PageSpeed API key (ya PAGESPEED_API_KEY variable)
   --max-js <number>      Kitni JavaScript files padhni hain (default 40)
   --timeout <seconds>    Har request ki time limit (default 15)
   --dns <servers>        Email checks ke liye DNS (default 1.1.1.1,8.8.8.8; "system" = tumhara)
@@ -320,7 +351,7 @@ golive-check <website> [options]
 
 **Exit codes:** `0` `--fail-on` level pe kuch nahi mila, `1` problems mili, `2` chal nahi paaya.
 
-**Ye kya bhejta hai:** ek page load, usi site ki JavaScript (lazy chunks bhi, `--max-js` tak), known files aur pages ke liye lagbhag 70 chhoti requests, email records ke liye DNS lookups (1.1.1.1 aur 8.8.8.8 se, taaki abhi joda record turant dikhe), rdap.org pe ek renewal-date lookup, WordPress sites ke liye api.wordpress.org pe version lookups, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
+**Ye kya bhejta hai:** 25 tak page loads (`--pages`), links kahan jaate hain ye dekhne ke liye HEAD requests (dusri sites pe zyada se zyada 30), site ki apni JavaScript (lazy chunks bhi, `--max-js` tak), known files aur pages ke liye lagbhag 70 chhoti requests, email records ke liye DNS lookups (1.1.1.1 aur 8.8.8.8 se, taaki abhi joda record turant dikhe), rdap.org pe ek renewal-date lookup, WordPress sites ke liye api.wordpress.org pe version lookups, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
 
 **Clone karke chalao:**
 
@@ -328,7 +359,7 @@ golive-check <website> [options]
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 32 tests, kuch install nahi karna
+npm test                       # 39 tests, kuch install nahi karna
 node demo/server.js bad 4400   # galtiyon se bhara local web app, safely try karne ke liye
 node demo/server.js shop 4401  # galtiyon se bhari local WordPress shop
 ```

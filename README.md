@@ -37,6 +37,8 @@ It looks at the site the way a stranger, Google and an attacker would, and tells
 
 - 🧭 **Knows your kind of site:** online shop, WordPress, web app or simple website, and runs the checks that matter for it
 - 🔑 **Catches the mistakes that hurt:** a public `.env` file, a Stripe or Supabase secret key inside the JavaScript, a `noindex` left over from staging, a missing privacy policy
+- 🕸 **Reads the whole site, not just the home page:** broken links, duplicate titles, pages missing from Google, sitemap errors
+- ⚡ **Checks speed:** slow server, heavy images, scripts that block the page, caching, HTTP/2, and Google PageSpeed scores if you want them
 - 📄 **Gives you a report for your client:** one HTML file with a score, a clear list of what to fix and why
 - 🧩 **Gives copy-paste fixes for your host:** Vercel, Netlify, Cloudflare, nginx, Apache or LiteSpeed (Hostinger), Next.js and Express
 - 🇮🇳 **Ready for India and the Gulf:** DPDP privacy notice hints, and right-to-left checks for Arabic and Urdu sites
@@ -119,7 +121,7 @@ Every problem gets one of three colours:
 
 ## 🔍 What it checks
 
-More than 60 checks in 11 groups. Each one says what it found, why it matters, and how to fix it.
+More than 80 checks in 13 groups. Each one says what it found, why it matters, and how to fix it.
 
 First, GoLive Check works out what kind of site it is looking at, and adds the checks that matter for it:
 
@@ -141,7 +143,9 @@ First, GoLive Check works out what kind of site it is looking at, and adds the c
 | 🚪 **Admin & API doors** | phpMyAdmin, Adminer, Spring Boot actuator, Laravel Telescope, debug consoles, Swagger / OpenAPI docs, GraphQL introspection, public admin login pages |
 | 🧩 **CMS & plugins** | WordPress core, plugin and theme versions (compared with wordpress.org), usernames on show, `xmlrpc.php`, open setup page; Joomla, Drupal and Magento version leaks |
 | 💳 **Payments & policies** | Test payment keys or sandbox on the live site (Stripe, Razorpay, PayPal, Cashfree, PhonePe, Paytm, PayU), refund / shipping / terms / contact pages, Product data with price |
-| 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, text in the HTML, h1, alt text, real 404 page, "Lorem ipsum" left behind, structured data, compression, JavaScript size |
+| 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, text in the HTML, h1, alt text, real 404 page, "Lorem ipsum" left behind, structured data |
+| 🕸 **All pages** | Reads up to 25 pages from the sitemap and links (safely: follows robots.txt, never opens logout, delete or add-to-cart links). Broken links on your site and to other sites, links that go through redirects, missing or repeated titles and descriptions, h1 on every page, noindex pages listed in the sitemap, canonical, http:// files, alt text, broken sitemap addresses |
+| ⚡ **Speed** | Server response time, HTML size, images over 300 KB, images without width / height or lazy loading, scripts that block the page, browser caching, HTTP/2 and HTTP/3, font display, third-party scripts, compression, JavaScript size. Google PageSpeed score and Core Web Vitals with `--psi` |
 | 🍪 **Privacy & consent** | Privacy policy link, trackers that start before consent (Google Analytics, Meta Pixel, Clarity, Hotjar…), India DPDP notice basics, privacy-friendly YouTube embeds |
 | 🌐 **Language & RTL** | `lang` is set and matches the text, `dir="rtl"` for Arabic, Urdu and Hebrew, UTF-8, `hreflang` links |
 
@@ -175,6 +179,21 @@ It never writes anything and never calls your database functions. Table names co
 
 > [!IMPORTANT]
 > Use `--deep` only on **your own** project or with written permission: it sends requests to the database, not just to the website.
+
+### Google speed scores (optional)
+
+Add `--psi` to also get Google PageSpeed's mobile score and Core Web Vitals (LCP, INP, CLS) from real visitors. Google's free shared quota is usually used up, so get your own free key:
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/apis/library/pagespeedonline.googleapis.com) and turn on **PageSpeed Insights API**
+2. Go to **APIs & Services → Credentials → Create credentials → API key**
+3. Run the check with your key:
+
+```bash
+npx github:manishjan1811/golive-check example.com --psi-key YOUR_KEY
+```
+
+> [!NOTE]
+> With `--psi`, the page address is sent to Google's PageSpeed service, which opens the page to test it. "What it sends" in the expert section lists every other request.
 
 <br>
 
@@ -216,9 +235,10 @@ The job summary shows the score and the must-fix list, and each problem appears 
 | `fail-on` | `high` | Fail the job at this level or worse: `critical`, `high`, `medium`, `low` or `none` |
 | `deep` | `false` | Also run the Supabase / Firebase deep check |
 | `report` | `golive-report.html` | Where to save the HTML report |
+| `pages` | `25` | How many pages to read (`0` = only the home page) |
 | `prepared-by` | | Name shown on the report |
 
-Outputs: `score`, `verdict` (`ready`, `almost` or `not-ready`), `must-fix`, `should-fix` and `report`.
+Outputs: `score`, `verdict` (`ready`, `almost` or `not-ready`), `must-fix`, `should-fix` and `report`. For PageSpeed scores, add a repository secret `PAGESPEED_API_KEY` and pass it to the step with `env: PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}`.
 
 <br>
 
@@ -283,6 +303,14 @@ Check that the record name is exact (`_dmarc`, not `_dmarc.yourdomain.com` on Cl
 </details>
 
 <details>
+<summary><b>The check takes a long time</b></summary>
+<br>
+
+It reads up to 25 pages and checks every link. For a quick check, use `--pages 5`, or `--pages 0` for the home page only.
+
+</details>
+
+<details>
 <summary><b>The colours look strange in my terminal</b></summary>
 <br>
 
@@ -310,6 +338,9 @@ golive-check <website> [options]
   --only <groups>        https, domain, security, code, files, doors, cms, payments,
                          seo, privacy, language, backend
   --prepared-by <name>   Name shown on the HTML report
+  --pages <number>       Pages to read for All pages and Speed (default 25, 0 = home page)
+  --psi                  Also get Google PageSpeed scores (needs a free API key)
+  --psi-key <key>        PageSpeed API key (or the PAGESPEED_API_KEY variable)
   --max-js <number>      JavaScript files to read (default 40)
   --timeout <seconds>    Per request (default 15)
   --dns <servers>        DNS for the email checks (default 1.1.1.1,8.8.8.8; "system" = yours)
@@ -320,7 +351,7 @@ golive-check <website> [options]
 
 **Exit codes:** `0` nothing at the `--fail-on` level, `1` problems found, `2` could not run.
 
-**What it sends:** one page load, its same-site JavaScript (lazy chunks too, up to `--max-js`), about 70 small requests for known files and pages, DNS lookups for the email records (through 1.1.1.1 and 8.8.8.8, so a record you just added shows at once), one renewal-date lookup on rdap.org, version lookups on api.wordpress.org for WordPress sites, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
+**What it sends:** up to 25 page loads (`--pages`), HEAD requests to check where links go (at most 30 to other sites), the site's own JavaScript (lazy chunks too, up to `--max-js`), about 70 small requests for known files and pages, DNS lookups for the email records (through 1.1.1.1 and 8.8.8.8, so a record you just added shows at once), one renewal-date lookup on rdap.org, version lookups on api.wordpress.org for WordPress sites, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
 
 **Run from a clone:**
 
@@ -328,7 +359,7 @@ golive-check <website> [options]
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 32 tests, no install needed
+npm test                       # 39 tests, no install needed
 node demo/server.js bad 4400   # a local web app full of mistakes, to try it safely
 node demo/server.js shop 4401  # a local WordPress shop full of mistakes
 ```
