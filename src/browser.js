@@ -107,6 +107,9 @@ async function start(chromePath, { timeout = 20000, noSandbox = false } = {}) {
     '--disable-component-update',
     '--mute-audio',
     '--hide-scrollbars',
+    // New Chrome quietly upgrades http:// to https:// and, in headless mode, blocks the page
+    // when the site has no HTTPS. GoLive Check reports missing HTTPS itself, so load what we are given.
+    '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeV2ForEngagedSites',
     'about:blank',
   ];
   if (noSandbox || (typeof process.getuid === 'function' && process.getuid() === 0)) args.push('--no-sandbox');
@@ -219,6 +222,7 @@ export const INSPECT = `(() => {
       if (MEDIA.test(e.tagName)) return null;
       const cs = getComputedStyle(e);
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
+      for (const ps of ['::before', '::after']) { const p = getComputedStyle(e, ps); if (p.content !== 'none' && ((p.backgroundImage && p.backgroundImage !== 'none') || (parse(p.backgroundColor) || { a: 0 }).a > 0)) return null; }
       const c = parse(cs.backgroundColor);
       if (c && c.a > 0) { layers.push(c); if (c.a >= 1) break; }
     }
@@ -241,6 +245,9 @@ export const INSPECT = `(() => {
     const size = parseFloat(cs.fontSize); const bold = parseInt(cs.fontWeight, 10) >= 700;
     const need = size >= 24 || (size >= 18.66 && bold) ? 3 : 4.5;
     const key = cs.color + '|' + text.slice(0, 20);
+    // A ratio near 1:1 means the text would be invisible; on a real page that almost always means
+    // the true background (an image, a video, a pseudo-element) could not be measured, so skip it.
+    if (ratio < 1.15) continue;
     if (ratio < need && !seen.has(key)) { seen.add(key); lowContrast.push({ text: text.slice(0, 40), ratio: Math.round(ratio * 100) / 100, need }); }
   }
 
@@ -267,7 +274,7 @@ export const INSPECT = `(() => {
 export async function inspectPage(cdp, url, { timeout = 25000, screenshot = true } = {}) {
   const page = await newPage(cdp);
   const { send, sessionId } = page;
-  const out = { errors: [], failed: [], bad: [], requests: 0, bytes: 0, cookies: [], screenshot: null, inspect: null, timedOut: false };
+  const out = { errors: [], failed: [], bad: [], requests: 0, bytes: 0, cookies: [], screenshot: null, inspect: null, timedOut: false, navError: null };
   const urls = new Map();
   let inflight = 0;
   let lastNet = Date.now();
@@ -324,7 +331,8 @@ export async function inspectPage(cdp, url, { timeout = 25000, screenshot = true
     await send('Page.addScriptToEvaluateOnNewDocument', { source: VITALS });
     // Never run scripts from domains known to serve malware.
     await send('Network.setBlockedURLs', { urls: BLOCKED });
-    await send('Page.navigate', { url });
+    const nav = await send('Page.navigate', { url });
+    if (nav?.errorText) out.navError = nav.errorText;
     const start = Date.now();
     // Wait for the load event, then for the network to stay quiet for a second.
     // Some sites never go quiet (analytics beacons, prefetching, polling), so stop 8 s after load.
@@ -336,6 +344,9 @@ export async function inspectPage(cdp, url, { timeout = 25000, screenshot = true
     await new Promise((r) => setTimeout(r, 800)); // let the last LCP entry settle
     const res = await send('Runtime.evaluate', { expression: INSPECT, returnByValue: true });
     out.inspect = JSON.parse(res.result?.value || 'null');
+    // Did Chrome really show the page, or its own error page?
+    const where = await send('Runtime.evaluate', { expression: 'location.href', returnByValue: true });
+    if (/^chrome-error:/.test(where.result?.value || '')) out.navError = out.navError || 'Chrome showed its own error page';
     const { cookies } = await cdp.send('Storage.getCookies');
     out.cookies = cookies || [];
     if (screenshot) out.screenshot = (await send('Page.captureScreenshot', { format: 'jpeg', quality: 70 })).data;

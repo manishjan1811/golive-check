@@ -443,7 +443,7 @@ Reports
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 46 tests, no install needed
+npm test                       # 47 tests, no install needed
 node demo/server.js bad 4400   # a local web app full of mistakes, to try it safely
 node demo/server.js shop 4401  # a local WordPress shop full of mistakes
 ```

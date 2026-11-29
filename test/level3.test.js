@@ -121,3 +121,23 @@ test('PDF export', { skip: !canBrowse && 'no Chrome or no WebSocket' }, async ()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('browser mode never passes a page Chrome could not open', { skip: !canBrowse && 'no Chrome or no WebSocket' }, async () => {
+  // This server answers GoLive Check's own requests but drops Chrome's, like a site that blocks headless browsers.
+  const server = http.createServer((req, res) => {
+    if (/Chrome/.test(req.headers['user-agent'] || '')) return req.socket.destroy();
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(`<!doctype html><html lang="en"><head><title>Blocks Chrome</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>Hello</h1><p>${'Some words here. '.repeat(20)}</p></body></html>`);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const r = await scan(`http://127.0.0.1:${server.address().port}/`, { timeout: 10, pages: 0, browser: true, only: ['browser', 'a11y'] });
+    const skip = r.results.find((x) => x.id === 'browser.skip');
+    assert.equal(skip?.status, 'skip');
+    assert.match(skip.summary, /Chrome could not open the page/);
+    assert.ok(!r.results.some((x) => x.group === 'browser' && x.status === 'pass'), 'no browser check may pass');
+    assert.match(r.results.find((x) => x.id === 'a11y.labels').summary, /in the HTML/);
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});

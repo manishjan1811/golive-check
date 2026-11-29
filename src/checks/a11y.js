@@ -38,7 +38,7 @@ export function staticA11y(html) {
 export async function run(ctx, add) {
   const { doc } = ctx;
   const br = ctx.opts.browser ? await runBrowser(ctx) : null;
-  const live = br && !br.error ? br.inspect?.a11y : null;
+  const live = br && !br.error && !br.navError ? br.inspect?.a11y : null;
   const data = live || staticA11y(doc.html);
   const source = live ? 'after JavaScript runs' : 'in the HTML';
 
