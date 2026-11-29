@@ -71,7 +71,7 @@ async function ask(fn) {
 const URL_HOST = /https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi;
 
 export async function run(ctx, add) {
-  const dns = ctx.dns || makeResolver(ctx.opts.dnsServers ?? DEFAULT_DNS);
+  const dns = ctx.dns || makeResolver(ctx.opts.offline ? 'system' : ctx.opts.dnsServers ?? DEFAULT_DNS);
   const host = ctx.host;
   if (ctx.local || /^[\d.]+$/.test(host) || host.includes(':')) {
     add({ id: 'domain.skip', title: 'Email and domain', status: 'skip', summary: 'Skipped: this is a local address or an IP, not a domain' });
@@ -192,7 +192,9 @@ export async function run(ctx, add) {
 
   // 6. Domain expiry (RDAP)
   const rdapBase = ctx.opts.rdapBase || 'https://rdap.org/domain/';
-  const rd = await ctx.client.follow(`${rdapBase}${domain}`, { headers: { accept: 'application/rdap+json, application/json' }, maxBytes: 500000, timeout: 10000 });
+  const rd = ctx.opts.offline
+    ? { final: { text: '' } }
+    : await ctx.client.follow(`${rdapBase}${domain}`, { headers: { accept: 'application/rdap+json, application/json' }, maxBytes: 500000, timeout: 10000 });
   let expiry = null;
   try {
     const j = JSON.parse(rd.final.text);
@@ -202,7 +204,12 @@ export async function run(ctx, add) {
     /* no RDAP data */
   }
   if (!expiry || Number.isNaN(expiry.getTime())) {
-    add({ id: 'domain.expiry', title: 'Domain renewal date', status: 'skip', summary: `Could not read the renewal date for ${domain} (the registry does not share it)` });
+    add({
+      id: 'domain.expiry',
+      title: 'Domain renewal date',
+      status: 'skip',
+      summary: ctx.opts.offline ? 'Skipped with --offline' : `Could not read the renewal date for ${domain} (the registry does not share it)`,
+    });
   } else {
     const days = daysUntil(expiry);
     add({

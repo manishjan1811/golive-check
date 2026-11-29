@@ -22,7 +22,7 @@ let shop;
 let report;
 before(async () => {
   shop = await startDemo('shop');
-  report = await scan(shop.url, { timeout: 5, wpApi: `${shop.url}/wpapi` });
+  report = await scan(shop.url, { timeout: 5, wpApi: `${shop.url}/wpapi`, osvBase: `${shop.url}/osv` });
 });
 after(() => shop.close());
 const get = (id) => report.results.find((r) => r.id === id);

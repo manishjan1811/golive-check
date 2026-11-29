@@ -54,7 +54,7 @@ let shop;
 let shopReport;
 before(async () => {
   shop = await startDemo('shop');
-  shopReport = await scan(shop.url, { timeout: 5, wpApi: `${shop.url}/wpapi` });
+  shopReport = await scan(shop.url, { timeout: 5, wpApi: `${shop.url}/wpapi`, osvBase: `${shop.url}/osv` });
 });
 after(() => shop.close());
 
@@ -177,4 +177,24 @@ test('public DNS is used first, with the computer\'s resolver as a fallback', as
   assert.deepEqual(await r.resolveTxt('example.com'), [['v=spf1 -all']]);
   // "No such record" from the fallback is passed on, not hidden.
   await assert.rejects(r.resolveMx('example.com'), { code: 'ENODATA' });
+});
+
+test('known vulnerabilities come from OSV, with the fixed version', () => {
+  const libs = shopReport.results.find((r) => r.id === 'code.libraries');
+  assert.equal(libs.status, 'fail');
+  assert.match(libs.summary, /checked 2 libraries against the OSV database/);
+  assert.ok(libs.evidence.includes('jQuery 1.12.4: CVE-2020-11022 (fixed in 3.5.0)'));
+  assert.ok(libs.evidence.includes('jQuery UI 1.12.1: CVE-2021-41184 (fixed in 1.13.0)'));
+});
+
+test('packages are read from CDN addresses', async () => {
+  const { packagesFromUrls } = await import('../src/osv.js');
+  const p = packagesFromUrls([
+    'https://cdn.jsdelivr.net/npm/axios@1.6.0/dist/axios.min.js',
+    'https://unpkg.com/@popperjs/core@2.11.8/dist/umd/popper.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/4.3.1/js/bootstrap.min.js',
+    'https://ajax.googleapis.com/ajax/libs/angularjs/1.8.2/angular.min.js',
+    'https://code.jquery.com/jquery-3.4.1.min.js',
+  ]);
+  assert.deepEqual(p.map((x) => `${x.name}@${x.version}`), ['axios@1.6.0', '@popperjs/core@2.11.8', 'bootstrap@4.3.1', 'angular@1.8.2', 'jquery@3.4.1']);
 });

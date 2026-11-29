@@ -281,5 +281,5 @@ export async function run(ctx, add) {
   });
 
   // 12. Google PageSpeed (only with --psi)
-  if (ctx.opts.psi) await pagespeed(ctx, add);
+  if (ctx.opts.psi && !ctx.opts.offline) await pagespeed(ctx, add);
 }

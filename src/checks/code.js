@@ -1,4 +1,5 @@
 import { links } from '../html.js';
+import { NPM_NAME, packagesFromUrls, osvLookup, SEVERITY_LEVEL } from '../osv.js';
 import { NOTES, mask, pool, resolveUrl, sameSite, shortPath, formatBytes, plural, around } from '../util.js';
 
 export const group = { id: 'code', name: 'Keys & code' };
@@ -386,25 +387,52 @@ export async function run(ctx, add) {
     fix: 'Deploy the output of your build command (npm run build), not the dev server (npm run dev).',
   });
 
-  // Old libraries
+  // Old libraries, and known vulnerabilities from osv.dev
   const scriptTags = ctx.doc.scripts.filter((sc) => sc.attrs.src);
   const libSources = [{ label: 'script tags', text: scriptTags.map((sc) => sc.attrs.src).join('\n') }, ...sources];
   const libs = findLibraries(libSources);
   const oldLibs = libs.filter((l) => l.lib.old(l.version));
-  const worstLib = oldLibs.some((l) => l.lib.level === 'medium') ? 'medium' : 'low';
+  const assetUrls = [
+    ...scriptTags.map((sc) => sc.attrs.src),
+    ...ctx.doc.tags.filter((t) => t.name === 'link' && t.attrs.href).map((t) => t.attrs.href),
+  ];
+  const pkgs = [];
+  for (const p of [...libs.map((l) => ({ name: NPM_NAME[l.lib.name], version: l.version, where: l.where, display: `${l.lib.name} ${l.version}` })), ...packagesFromUrls(assetUrls)]) {
+    if (p.name && !pkgs.some((q) => q.name === p.name && q.version === p.version)) pkgs.push(p);
+  }
+  const osv = ctx.opts.offline || !pkgs.length ? null : await osvLookup(ctx.client, pkgs, ctx.opts.osvBase);
+  const vulnerable = osv?.ok ? osv.results.filter((x) => x.vulns.length) : [];
+  const order = ['low', 'medium', 'high', 'critical'];
+  let libLevel = oldLibs.some((l) => l.lib.level === 'medium') ? 'medium' : oldLibs.length ? 'low' : 'medium';
+  for (const v of vulnerable) for (const x of v.vulns) {
+    const lv = SEVERITY_LEVEL[x.severity] || 'medium';
+    if (order.indexOf(lv) > order.indexOf(libLevel)) libLevel = lv;
+  }
+  const flagged = new Set([...oldLibs.map((l) => `${NPM_NAME[l.lib.name]}@${l.version}`), ...vulnerable.map((v) => `${v.pkg.name}@${v.pkg.version}`)]);
+  const evidence = [];
+  for (const v of vulnerable) {
+    const ids = [...new Set(v.vulns.map((x) => x.cve))];
+    const fix = v.vulns.map((x) => x.fixed).filter(Boolean).sort((a, b) => (a < b ? 1 : -1))[0];
+    evidence.push(`${v.pkg.display}: ${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ` +${ids.length - 4} more` : ''}${fix ? ` (fixed in ${fix})` : ''}`);
+  }
+  for (const l of oldLibs) {
+    if (!vulnerable.some((v) => v.pkg.name === NPM_NAME[l.lib.name] && v.pkg.version === l.version)) evidence.push(`${l.lib.name} ${l.version}: ${l.lib.why}`);
+  }
+  const checkedNote = osv?.ok ? ` (checked ${plural(pkgs.length, 'library', 'libraries')} against the OSV database)` : osv && !osv.ok ? ` (osv.dev could not be reached: ${osv.error})` : '';
   add({
     id: 'code.libraries',
     title: 'Outdated JavaScript libraries',
-    level: oldLibs.length ? worstLib : 'medium',
-    status: oldLibs.length ? 'fail' : 'pass',
-    summary: oldLibs.length
-      ? `${plural(oldLibs.length, 'library', 'libraries')} with known security bugs: ${oldLibs.map((l) => `${l.lib.name} ${l.version}`).join(', ')}`
-      : libs.length
-        ? `Found ${libs.map((l) => `${l.lib.name} ${l.version}`).join(', ')}: no known problems`
+    level: libLevel,
+    status: flagged.size ? 'fail' : 'pass',
+    summary: flagged.size
+      ? `${plural(flagged.size, 'library', 'libraries')} with known security bugs${checkedNote}`
+      : pkgs.length
+        ? `Found ${pkgs.map((p) => p.display).slice(0, 5).join(', ')}: no known problems${checkedNote}`
         : `None of the ${LIBRARIES.length} libraries we track (jQuery, Bootstrap, AngularJS…) is an old version`,
-    evidence: oldLibs.map((l) => `${l.lib.name} ${l.version} in ${l.where}: ${l.lib.why}`),
-    why: 'Old libraries with public bugs are easy wins for attackers, and scanners flag them in every security audit.',
-    fix: 'Update the library (or remove it if nothing uses it). On WordPress, updating core, themes and plugins usually updates these too.',
+    evidence: evidence.slice(0, 8),
+    why: 'Old libraries with public bugs (CVEs) are easy wins for attackers, and every security audit flags them.',
+    fix: 'Update the library to the fixed version (or remove it if nothing uses it). On WordPress, updating core, themes and plugins usually updates these too.',
+    learn: 'https://osv.dev',
   });
 
   // Third-party scripts

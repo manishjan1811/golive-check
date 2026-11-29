@@ -1,7 +1,7 @@
 {
   "name": "golive-check",
-  "version": "1.2.0",
-  "description": "Check a website before it goes live: HTTPS, security headers, leaked files, keys in JavaScript, email (SPF/DMARC), WordPress plugins, shop payments, broken links, speed, SEO, privacy (India DPDP) and RTL. One command, zero dependencies.",
+  "version": "1.3.0",
+  "description": "Check a website before it goes live: security, leaked keys, email, WordPress, shop payments, broken links, speed, accessibility, privacy (India DPDP) and RTL, with a real-browser mode and white-label reports. One command, zero dependencies.",
   "type": "module",
   "bin": {
     "golive-check": "bin/golive-check.js"
@@ -44,7 +44,14 @@
     "broken-links",
     "crawler",
     "pagespeed",
-    "core-web-vitals"
+    "core-web-vitals",
+    "accessibility",
+    "wcag",
+    "cve",
+    "osv",
+    "white-label",
+    "pdf-report",
+    "headless-chrome"
   ],
   "author": "Manish Jangra (https://manishjangra.life)",
   "license": "MIT",

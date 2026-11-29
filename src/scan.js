@@ -15,11 +15,13 @@ import * as payments from './checks/payments.js';
 import * as seo from './checks/seo.js';
 import * as pages from './checks/pages.js';
 import * as speed from './checks/speed.js';
+import * as browser from './checks/browser.js';
+import * as a11y from './checks/a11y.js';
 import * as privacy from './checks/privacy.js';
 import * as language from './checks/language.js';
 import * as backend from './checks/backend.js';
 
-const MODULES = [https, domain, security, code, files, doors, cms, payments, seo, pages, speed, privacy, language, backend];
+const MODULES = [https, domain, security, code, files, doors, cms, payments, seo, pages, speed, browser, a11y, privacy, language, backend];
 export const GROUPS = MODULES.map((m) => m.group);
 
 export class ScanError extends Error {}
@@ -175,6 +177,7 @@ export async function scan(input, opts = {}) {
   for (const mod of MODULES) {
     const g = mod.group;
     if (g.id === 'backend' && !o.deep) continue;
+    if (g.id === 'browser' && !o.browser) continue;
     if (o.only && !o.only.includes(g.id)) continue;
     groups.push(g);
     o.onGroup?.(g);
@@ -199,6 +202,7 @@ export async function scan(input, opts = {}) {
     requests: client.count,
     platform: { id: ctx.platform, name: PLATFORMS[ctx.platform] },
     site: ctx.site,
+    screenshot: ctx.screenshot || null,
     pages: ctx.crawlPromise
       ? (await ctx.crawlPromise).pages.map((p) => ({ url: p.finalUrl || p.url, status: p.status || p.error, ms: p.ms, title: p.title || null, noindex: !!p.noindex, inSitemap: !!p.inSitemap }))
       : [],

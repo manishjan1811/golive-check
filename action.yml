@@ -20,10 +20,26 @@ inputs:
     description: 'Where to save the HTML report'
     required: false
     default: 'golive-report.html'
+  browser:
+    description: 'Also open the page in headless Chrome (installed on GitHub runners): errors, Core Web Vitals, tracking cookies, contrast'
+    required: false
+    default: 'false'
   pages:
     description: 'How many pages to read for the All pages and Speed checks (0 = only the home page)'
     required: false
     default: '25'
+  json:
+    description: 'Also save every result as JSON at this path (use it with compare next time)'
+    required: false
+    default: ''
+  compare:
+    description: 'An earlier JSON report to compare with (what got fixed, what is new)'
+    required: false
+    default: ''
+  prepared-for:
+    description: 'Client name shown on the HTML report'
+    required: false
+    default: ''
   prepared-by:
     description: 'Name shown on the HTML report'
     required: false

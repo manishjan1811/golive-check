@@ -39,6 +39,9 @@ Ye site ko waise dekhta hai jaise ek anjaan visitor, Google aur ek attacker dekh
 - 🔑 **Wo galtiyan pakadta hai jo nuksaan karti hain:** public `.env` file, JavaScript ke andar Stripe ya Supabase ki secret key, staging se bacha hua `noindex`, privacy policy ka na hona
 - 🕸 **Sirf home page nahi, poori site padhta hai:** broken links, ek jaise titles, Google se chhupe pages, sitemap ki galtiyan
 - ⚡ **Speed check karta hai:** slow server, bhaari images, page rokne wali scripts, caching, HTTP/2, aur chaaho to Google PageSpeed scores
+- 📱 **Page ko asli phone ki tarah kholta hai (optional):** JavaScript errors, Core Web Vitals, tracking cookies, text contrast aur screenshot
+- ♿ **Accessibility basics check karta hai:** form labels, button names, zoom, headings ka order aur contrast
+- 🔁 **Pichli baar se tulna karta hai:** kya fix hua, kya naya toota, aur score kitna badla
 - 📄 **Client ke liye report deta hai:** ek HTML file, jisme score hai, aur saaf list ki kya fix karna hai aur kyun
 - 🧩 **Tumhare host ke hisaab se copy-paste fix:** Vercel, Netlify, Cloudflare, nginx, Apache ya LiteSpeed (Hostinger), Next.js aur Express
 - 🇮🇳 **India aur Gulf ke liye ready:** DPDP privacy notice ke hints, aur Arabic / Urdu sites ke liye right-to-left (RTL) checks
@@ -121,7 +124,7 @@ Har problem ko teen me se ek rang milta hai:
 
 ## 🔍 Kya kya check hota hai
 
-13 groups me 80 se zyada checks. Har check batata hai kya mila, kyun zaroori hai, aur kaise fix karein.
+15 groups me 100 se zyada checks. Har check batata hai kya mila, kyun zaroori hai, aur kaise fix karein.
 
 Pehle GoLive Check pehchanta hai ki site kis type ki hai, aur us type ke zaroori checks jod deta hai:
 
@@ -137,8 +140,8 @@ Pehle GoLive Check pehchanta hai ki site kis type ki hai, aur us type ke zaroori
 |---|---|
 | 🔒 **HTTPS & domain** | HTTPS chalta hai, certificate valid hai aur expire nahi ho raha, purana TLS 1.0 / 1.1 band hai, `http://` se `https://` pe jaata hai, `www` aur bina-`www` dono chalte hain, page pe koi `http://` file nahi |
 | 📧 **Email & domain** | SPF, DMARC aur DKIM (taaki tumhare mail spam me na jaayein aur koi nakli mail na bhej sake), CAA, domain renewal date, deleted service ki taraf point karte subdomains (subdomain takeover) |
-| 🛡 **Security settings** | HSTS, Content-Security-Policy, clickjacking, nosniff, Referrer-Policy, Permissions-Policy, cookie flags, CORS, software versions, debug pages, `security.txt` |
-| 🔑 **Keys & code** | HTML, JavaScript aur source maps me secret keys (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys aur bhi), secret naam wali `VITE_` / `NEXT_PUBLIC_` settings, public source maps, development builds, `localhost` addresses, known bugs wali purani libraries (jQuery, Bootstrap, AngularJS, DOMPurify…), risky third-party scripts (polyfill.io, bina integrity check ki CDN files) |
+| 🛡 **Security settings** | HSTS, Content-Security-Policy, clickjacking, nosniff, Referrer-Policy, Permissions-Policy, cookie flags, CORS, software versions, debug pages, `security.txt`, aisa server software jise ab security fixes nahi milte (purana PHP, Apache 2.2) |
+| 🔑 **Keys & code** | HTML, JavaScript aur source maps me secret keys (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys aur bhi), secret naam wali `VITE_` / `NEXT_PUBLIC_` settings, public source maps, development builds, `localhost` addresses, purani libraries aur OSV database se unke known CVEs (jQuery, Bootstrap, AngularJS, DOMPurify, aur jsDelivr, unpkg ya cdnjs ka koi bhi versioned package), risky third-party scripts (polyfill.io, bina integrity check ki CDN files) |
 | 📂 **Leaked files** | 34 risky files: `.env`, `.git`, database dumps, site backups, `wp-config.php` / Joomla / Magento config ki copies, logs, `phpinfo`, editor settings, aur folder listings |
 | 🚪 **Admin & API doors** | phpMyAdmin, Adminer, Spring Boot actuator, Laravel Telescope, debug consoles, Swagger / OpenAPI docs, GraphQL introspection, public admin login pages |
 | 🧩 **CMS & plugins** | WordPress core, plugin aur theme versions (wordpress.org se compare), dikhte usernames, `xmlrpc.php`, khula setup page; Joomla, Drupal aur Magento ke version leaks |
@@ -146,6 +149,8 @@ Pehle GoLive Check pehchanta hai ki site kis type ki hai, aur us type ke zaroori
 | 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, HTML me text, h1, alt text, asli 404 page, bacha hua "Lorem ipsum", structured data |
 | 🕸 **All pages** | Sitemap aur links se 25 pages tak padhta hai (safely: robots.txt maanta hai, logout, delete ya add-to-cart links kabhi nahi kholta). Site ke andar aur dusri sites ke broken links, redirect se hokar jaate links, missing ya repeat titles aur descriptions, har page pe h1, sitemap me noindex pages, canonical, http:// files, alt text, sitemap ke toote addresses |
 | ⚡ **Speed** | Server response time, HTML size, 300 KB se badi images, bina width / height ya lazy loading wali images, page rokne wali scripts, browser caching, HTTP/2 aur HTTP/3, font display, third-party scripts, compression, JavaScript size. `--psi` ke saath Google PageSpeed score aur Core Web Vitals |
+| ♿ **Accessibility** | Zoom block na ho, form fields ke labels, buttons aur links ke naam, headings ka order; `--browser` ke saath text contrast |
+| 📱 **Real browser** (`--browser`) | JavaScript errors, load na hone wali files, Core Web Vitals, phone pe side scroll, page weight, consent se pehle tracking cookies, phone screenshot |
 | 🍪 **Privacy & consent** | Privacy policy link, consent se pehle chalne wale trackers (Google Analytics, Meta Pixel, Clarity, Hotjar…), India DPDP notice basics, privacy-friendly YouTube embeds |
 | 🌐 **Language & RTL** | `lang` set hai aur text se match karta hai, Arabic, Urdu aur Hebrew ke liye `dir="rtl"`, UTF-8, `hreflang` links |
 
@@ -195,6 +200,66 @@ npx github:manishjan1811/golive-check example.com --psi-key YOUR_KEY
 > [!NOTE]
 > `--psi` ke saath page ka address Google ki PageSpeed service ko jaata hai, jo test ke liye page kholti hai. Baaki har request ki list experts section ke "Ye kya bhejta hai" me hai.
 
+## 📱 Real browser mode
+
+`--browser` lagao to GoLive Check home page ko headless Chrome me bhi kholta hai, phone ke size (412 × 915) me. Ye tumhare computer me pehle se maujood Chrome, Edge, Chromium ya Brave use karta hai, isliye ab bhi kuch install nahi karna. Node.js 22 ya naya chahiye.
+
+```bash
+npx github:manishjan1811/golive-check example.com --browser
+```
+
+| Kya check karta hai | Kyun zaroori hai |
+|---|---|
+| JavaScript errors aur load na hone wali files | Ek toota script menu, form ya checkout rok sakta hai |
+| Core Web Vitals (LCP, layout shift, blocking time) | Google inhi pe rank karta hai. Google ke apne numbers ke liye `--psi` |
+| Visitor ke kuch click karne se pehle lagi tracking cookies | Privacy laws (India ka DPDP, GDPR) yahi saboot dhundhte hain |
+| JavaScript chalne ke baad text contrast, form labels aur button names | Kya blind, buzurg aur kam dekhne wale visitors site use kar paayenge? |
+| Kya page phone pe side me scroll hota hai? | Mobile pe site tooti hui lagti hai |
+
+Report me page ka **phone screenshot** bhi dikhta hai:
+
+![Report ka "On a phone" hissa: page ka phone screenshot aur bagal me browser results](screenshots/phone.png)
+
+> [!NOTE]
+> Browser mode page ke scripts ek normal visitor ki tarah chalata hai, ek naye khaali Chrome profile me jo baad me delete ho jaata hai. polyfill.io (malware ke liye jaana gaya domain) ke scripts hamesha block rehte hain.
+
+<br>
+
+---
+
+<br>
+
+## 🔁 Pichli baar se tulna
+
+Results JSON me save karo, cheezein fix karo, phir tulna karo:
+
+```bash
+npx github:manishjan1811/golive-check example.com --json before.json
+# … problems fix karo …
+npx github:manishjan1811/golive-check example.com --compare before.json
+```
+
+Tumhe milega **kya fix hua**, **kya naya toota** aur score kitna badla, terminal me bhi aur report ke upar bhi. Do sites ki tulna bhi kar sakte ho, jaise staging aur live: `--compare https://staging.example.com`.
+
+<br>
+
+---
+
+<br>
+
+## 🎨 Apne brand wali report
+
+Agencies aur freelancers report pe apna naam laga ke PDF bhej sakte hain:
+
+```bash
+npx github:manishjan1811/golive-check clientsite.com --browser \
+  --brand-name "Your Agency" --brand-logo logo.png --brand-color "#0a66c2" \
+  --brand-url https://youragency.com --prepared-for "Client Name" \
+  --no-credit --pdf client-report.pdf
+```
+
+Logo, rang aur naam report pe aate hain, aur `--pdf` Chrome se A4 PDF save karta hai.
+
 <br>
 
 ---
@@ -236,6 +301,10 @@ Job summary me score aur must-fix list dikhti hai, aur har problem ek annotation
 | `deep` | `false` | Supabase / Firebase deep check bhi chalao |
 | `report` | `golive-report.html` | HTML report kahan save ho |
 | `pages` | `25` | Kitne pages padhne hain (`0` = sirf home page) |
+| `browser` | `false` | Real browser checks bhi chalao (GitHub ke Ubuntu runners pe Chrome hota hai) |
+| `json` | | Saare results JSON me bhi save karo (agli baar tulna ke liye rakho) |
+| `compare` | | Tulna ke liye pichli JSON report |
+| `prepared-for` | | Report pe client ka naam |
 | `prepared-by` | | Report pe dikhne wala naam |
 
 Outputs: `score`, `verdict` (`ready`, `almost` ya `not-ready`), `must-fix`, `should-fix` aur `report`. PageSpeed scores ke liye repository secret `PAGESPEED_API_KEY` banao aur step me `env: PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}` do.
@@ -329,29 +398,44 @@ Ye 25 pages tak padhta hai aur har link check karta hai. Jaldi check ke liye `--
 ```text
 golive-check <website> [options]
 
+Checks
   --deep                 Code me mile Supabase / Firebase rules bhi test karo (read-only)
-  --html <file>          HTML report kahan save ho (default golive-report-<site>.html)
-  --no-html              HTML report save mat karo
-  --json <file>          Saare results JSON me save karo ("-" se stdout pe)
-  --md <file>            Chhota Markdown summary save karo (PR comments ke liye achha)
-  --fail-on <level>      critical, high (default), medium, low ya none
-  --only <groups>        https, domain, security, code, files, doors, cms, payments,
-                         seo, privacy, language, backend
-  --prepared-by <name>   HTML report pe dikhne wala naam
-  --pages <number>       All pages aur Speed ke liye kitne pages (default 25, 0 = home page)
-  --psi                  Google PageSpeed scores bhi lao (free API key chahiye)
-  --psi-key <key>        PageSpeed API key (ya PAGESPEED_API_KEY variable)
-  --max-js <number>      Kitni JavaScript files padhni hain (default 40)
-  --timeout <seconds>    Har request ki time limit (default 15)
-  --dns <servers>        Email checks ke liye DNS (default 1.1.1.1,8.8.8.8; "system" = tumhara)
-  --insecure             Toote certificate ke saath bhi aage badho
-  -q, --quiet            Sirf score aur must-fix list
-  --no-color             Rang band karo
+  --browser              Page ko headless Chrome me phone ki tarah bhi kholo
+  --chrome <path>        Where Chrome is, if it is not found by itself
+  --psi                  Also get Google PageSpeed scores (needs a free API key)
+  --psi-key <key>        PageSpeed API key (or the PAGESPEED_API_KEY variable)
+  --pages <number>       Pages to read for All pages and Speed (default 25, 0 = home page)
+  --only <groups>        https, domain, security, code, files, doors, cms, payments, seo,
+                         pages, speed, browser, a11y, privacy, language, backend
+  --offline              No outside services (osv.dev, rdap.org, wordpress.org, public
+                         DNS, links to other sites, PageSpeed)
+  --max-js <number>      JavaScript files to read (default 40)
+  --timeout <seconds>    Per request (default 15)
+  --dns <servers>        DNS for the email checks (default 1.1.1.1,8.8.8.8; "system" = yours)
+  --insecure             Keep going with a broken certificate
+
+Reports
+  --html <file>          Where to save the HTML report (default golive-report-<site>.html)
+  --no-html              Do not save an HTML report
+  --pdf <file>           Also save the report as a PDF (uses Chrome)
+  --json <file>          Save every result as JSON ("-" prints JSON to stdout)
+  --md <file>            Save a short Markdown summary (good for PR comments)
+  --compare <file|site>  Compare with an earlier JSON report, or with another site
+  --prepared-by <name>   Your name, shown on the report
+  --prepared-for <name>  Your client's name, shown on the report
+  --brand-name <name>    White-label: your agency name in place of GoLive Check
+  --brand-logo <file>    White-label: your logo (PNG, JPG, WebP or SVG, up to 400 KB)
+  --brand-color <#hex>   White-label: your brand colour
+  --brand-url <url>      White-label: your website
+  --no-credit            Leave out "Made with GoLive Check"
+  --fail-on <level>      critical, high (default), medium, low or none
+  -q, --quiet            Only the score and the must-fix list
+  --no-color             Turn off colours
 ```
 
 **Exit codes:** `0` `--fail-on` level pe kuch nahi mila, `1` problems mili, `2` chal nahi paaya.
 
-**Ye kya bhejta hai:** 25 tak page loads (`--pages`), links kahan jaate hain ye dekhne ke liye HEAD requests (dusri sites pe zyada se zyada 30), site ki apni JavaScript (lazy chunks bhi, `--max-js` tak), known files aur pages ke liye lagbhag 70 chhoti requests, email records ke liye DNS lookups (1.1.1.1 aur 8.8.8.8 se, taaki abhi joda record turant dikhe), rdap.org pe ek renewal-date lookup, WordPress sites ke liye api.wordpress.org pe version lookups, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
+**Ye kya bhejta hai:** 25 tak page loads (`--pages`), `--browser` ke saath Chrome me ek poora page load (page ki apni third-party scripts samet), mili hui JavaScript libraries ke naam aur versions osv.dev ko, links kahan jaate hain ye dekhne ke liye HEAD requests (dusri sites pe zyada se zyada 30), site ki apni JavaScript (lazy chunks bhi, `--max-js` tak), known files aur pages ke liye lagbhag 70 chhoti requests, email records ke liye DNS lookups (1.1.1.1 aur 8.8.8.8 se, taaki abhi joda record turant dikhe), rdap.org pe ek renewal-date lookup, WordPress sites ke liye api.wordpress.org pe version lookups, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
 
 **Clone karke chalao:**
 
@@ -359,7 +443,7 @@ golive-check <website> [options]
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 39 tests, kuch install nahi karna
+npm test                       # 46 tests, kuch install nahi karna
 node demo/server.js bad 4400   # galtiyon se bhara local web app, safely try karne ke liye
 node demo/server.js shop 4401  # galtiyon se bhari local WordPress shop
 ```
