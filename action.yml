@@ -20,6 +20,10 @@ inputs:
     description: 'Where to save the HTML report'
     required: false
     default: 'golive-report.html'
+  pages:
+    description: 'How many pages to read for the All pages and Speed checks (0 = only the home page)'
+    required: false
+    default: '25'
   prepared-by:
     description: 'Name shown on the HTML report'
     required: false

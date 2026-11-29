@@ -1,6 +1,5 @@
 import { meta, links, tagsNamed } from '../html.js';
-import { around, baseDomain, formatBytes, plural, isLocalHost } from '../util.js';
-import { collect } from './code.js';
+import { around, baseDomain, plural, isLocalHost } from '../util.js';
 
 export const group = { id: 'seo', name: 'SEO & sharing' };
 
@@ -347,40 +346,5 @@ export async function run(ctx, add) {
         ? `${plural(badLd.length, 'JSON-LD block')} has broken JSON`
         : `${plural(ld.length, 'JSON-LD block')}, valid JSON`,
     fix: badLd.length ? 'Fix the JSON, then test the page with Google\'s Rich Results Test.' : '',
-  });
-
-  // 16. Compression
-  const enc = page.headers['content-encoding'] || '';
-  const { files } = await collect(ctx);
-  const bigJs = files.find((f) => (f.size || 0) > 20000);
-  const jsEnc = bigJs ? bigJs.headers['content-encoding'] || '' : null;
-  const uncompressed = [];
-  const bigHtml = (page.size || 0) > 2000;
-  if (bigHtml && !enc) uncompressed.push('the HTML page');
-  if (bigJs && !jsEnc) uncompressed.push('JavaScript files');
-  add({
-    id: 'seo.compression',
-    title: 'Text compression (gzip / brotli)',
-    level: 'low',
-    status: uncompressed.length ? 'fail' : bigHtml || bigJs ? 'pass' : 'skip',
-    summary: uncompressed.length
-      ? `${uncompressed.join(' and ')} ${uncompressed.length === 1 ? 'is' : 'are'} sent without compression`
-      : bigHtml || bigJs
-        ? `Compressed (${[enc, jsEnc].filter(Boolean)[0] || 'yes'})`
-        : 'The files are too small to need compression',
-    why: 'Compression makes text files 3 to 5 times smaller, so pages load faster on mobile data.',
-    fix: 'Turn on gzip or brotli in your server or hosting settings (most hosts and CDNs do it with one switch).',
-  });
-
-  // 17. JavaScript weight
-  const js = ctx.found.jsBytes;
-  add({
-    id: 'seo.weight',
-    title: 'JavaScript size',
-    level: 'low',
-    status: js > 2_000_000 ? 'fail' : 'pass',
-    summary: `${formatBytes(js)} of the site's own JavaScript${js > 2_000_000 ? ' (heavy for phones)' : ''}`,
-    why: 'Large JavaScript makes phones slow to show the page and hurts Google\'s Core Web Vitals.',
-    fix: 'Split code by page (lazy loading), remove unused libraries, and check the bundle with a bundle analyzer.',
   });
 }

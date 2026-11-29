@@ -255,9 +255,29 @@ export function renderHtml(report, { preparedBy = null } = {}) {
   <h2>Everything we checked <span class="n">${report.results.length}</span></h2>
   <section class="card">${all}</section>
 
+  ${
+    report.pages?.length > 1
+      ? `<h2>Pages we checked <span class="n">${report.pages.length}</span></h2>
+  <section class="card"><details class="group"><summary><span>Every page, its status and load time</span><span class="gcount">${report.pages.filter((p) => p.status === 200).length} of ${report.pages.length} OK</span></summary><table><tbody>${report.pages
+    .map((p) => {
+      const ok = p.status === 200;
+      const notes = [p.noindex ? 'noindex' : '', p.inSitemap ? 'in sitemap' : ''].filter(Boolean).join(' · ');
+      let short = p.url;
+      try {
+        const u = new URL(p.url);
+        short = u.pathname + u.search;
+      } catch {
+        /* keep */
+      }
+      return `<tr><td class="s"><span class="si light ${ok ? 'pass' : 'must'}" title="${e(String(p.status))}"></span></td><td class="t mono">${e(short)}</td><td class="r">${e(String(p.status))} · ${e(String(p.ms ?? '–'))} ms${p.title ? ` · ${e(p.title.slice(0, 70))}` : ''}${notes ? ` · ${e(notes)}` : ''}</td></tr>`;
+    })
+    .join('')}</tbody></table></details></section>`
+      : ''
+  }
+
   <h2>What this check does not cover</h2>
   <section class="card limits">
-    <p>GoLive Check reads the home page, its own JavaScript and a list of common files, without logging in and without attacking anything. It finds common launch mistakes quickly.</p>
+    <p>GoLive Check read ${report.pages?.length > 1 ? `${report.pages.length} pages of the site` : 'the home page'}, its own JavaScript and a list of common files, without logging in and without attacking anything. It finds common launch mistakes quickly.</p>
     <p>A clean report does not mean the site has no security bugs. Logins, payments, forms and APIs need a proper penetration test.</p>
   </section>
 

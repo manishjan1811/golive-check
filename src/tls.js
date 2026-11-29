@@ -97,3 +97,28 @@ export function acceptsOldTls(host, port = 443, timeout = 8000) {
     });
   });
 }
+
+/** Which HTTP version does the server offer over TLS (h2 or http/1.1)? Never throws. */
+export function alpnProtocol(host, port = 443, timeout = 8000) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => {
+      if (!done) {
+        done = true;
+        resolve(v);
+      }
+    };
+    const socket = tls.connect(
+      { host, port, servername: net.isIP(host) ? undefined : host, rejectUnauthorized: false, ALPNProtocols: ['h2', 'http/1.1'] },
+      () => {
+        finish({ ok: true, protocol: socket.alpnProtocol || 'http/1.1' });
+        socket.end();
+      },
+    );
+    socket.setTimeout(timeout, () => {
+      socket.destroy();
+      finish({ ok: false, error: 'timed out' });
+    });
+    socket.on('error', (e) => finish({ ok: false, error: e.code || e.message }));
+  });
+}

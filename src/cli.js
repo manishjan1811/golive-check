@@ -36,6 +36,10 @@ Options
   --only <groups>        Run only some groups, comma separated:
                          ${GROUP_IDS.join(', ')}
   --prepared-by <name>   Your name or company, shown on the HTML report
+  --pages <number>       How many pages to read for the All pages and Speed checks
+                         (default 25, up to 200; 0 = only the home page)
+  --psi                  Also get Google PageSpeed scores (Core Web Vitals). Needs a free
+                         API key: --psi-key <key> or the PAGESPEED_API_KEY variable
   --max-js <number>      How many JavaScript files to read (default 40)
   --timeout <seconds>    Time limit for each request (default 15)
   --dns <servers>        DNS servers for the email checks (default 1.1.1.1,8.8.8.8,
@@ -62,6 +66,9 @@ const OPTIONS = {
   'max-js': { type: 'string' },
   timeout: { type: 'string' },
   dns: { type: 'string' },
+  pages: { type: 'string' },
+  psi: { type: 'boolean' },
+  'psi-key': { type: 'string' },
   insecure: { type: 'boolean' },
   quiet: { type: 'boolean', short: 'q' },
   'no-color': { type: 'boolean' },
@@ -112,6 +119,8 @@ export async function main(argv, io = {}) {
   if (unknown.length) return fail(`Unknown group: ${unknown.join(', ')}. Choose from: ${GROUP_IDS.join(', ')}`);
   const maxJs = o['max-js'] === undefined ? 40 : Number(o['max-js']);
   if (!Number.isInteger(maxJs) || maxJs < 0 || maxJs > 500) return fail('--max-js must be a whole number from 0 to 500');
+  const pages = o.pages === undefined ? 25 : Number(o.pages);
+  if (!Number.isInteger(pages) || pages < 0 || pages > 200) return fail('--pages must be a whole number from 0 to 200');
   const timeout = o.timeout === undefined ? 15 : Number(o.timeout);
   if (!(timeout >= 1 && timeout <= 120)) return fail('--timeout must be between 1 and 120 seconds');
   const dnsServers = o.dns === undefined ? undefined : String(o.dns).trim();
@@ -139,6 +148,9 @@ export async function main(argv, io = {}) {
       maxJs,
       timeout,
       dnsServers,
+      pages,
+      psi: !!o.psi || !!o['psi-key'],
+      psiKey: o['psi-key'] || null,
       onGroup,
     });
   } catch (e) {
