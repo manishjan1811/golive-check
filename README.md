@@ -113,6 +113,7 @@ Every problem gets one of three colours:
 
 - **Launch score (0 to 100):** more passed checks means a higher score. Serious checks count more. The score stays at **49 or below** while a critical problem is open, so a good number can never hide a leaked key.
 - **Verdict:** `Not ready yet` (must-fix items are open), `Almost ready` (only should-fix items), or `Ready to go live`.
+- **Headers grade (A+ to F):** next to the score, a grade for the security headers, HTTPS and cookies only. It starts at 100, loses points for each gap (no CSP: -25, no HSTS: -20…) and gets small bonus points only from 90 up. Hover over it in the HTML report to see why; the JSON has it as `headersGrade`.
 - **Copy-paste header fix:** if security headers are missing, the report gives the exact lines for your host, for example a `vercel.json` block or a `.htaccess` block. The Content-Security-Policy in it is built from the files your page really loads.
 - **Your name on the report:** add `--prepared-by "Your Agency"` and it appears at the top.
 

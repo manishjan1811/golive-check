@@ -113,6 +113,7 @@ Har problem ko teen me se ek rang milta hai:
 
 - **Launch score (0 se 100):** jitne zyada checks pass, utna zyada score. Serious checks ki value zyada hai. Jab tak koi critical problem khuli hai, score **49 ya kam** rehta hai, taaki achha number kabhi leaked key ko chhupa na sake.
 - **Verdict:** `Not ready yet` (must-fix baaki hain), `Almost ready` (sirf should-fix), ya `Ready to go live`.
+- **Headers grade (A+ se F):** score ke paas, sirf security headers, HTTPS aur cookies ka grade. Ye 100 se shuru hota hai, har kami pe points katte hain (CSP nahi: -25, HSTS nahi: -20…) aur 90 ke upar hi chhote bonus points milte hain. HTML report me us pe mouse le jao to wajah dikhti hai; JSON me ye `headersGrade` hai.
 - **Copy-paste header fix:** agar security headers missing hain, report tumhare host ke liye exact lines deta hai, jaise `vercel.json` ya `.htaccess` ka block. Usme Content-Security-Policy un files se bani hai jo tumhara page sach me load karta hai.
 - **Report pe tumhara naam:** `--prepared-by "Your Agency"` lagao, upar dikhega.
 
