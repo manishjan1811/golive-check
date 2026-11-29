@@ -65,6 +65,9 @@ test('bad input gives exit code 2 and a clear message', async () => {
   const b = await run(BIN, [bad.url, '--only', 'magic']);
   assert.equal(b.code, 2);
   assert.match(b.stderr, /Unknown group: magic/);
+  const d = await run(BIN, [bad.url, '--dns', 'not-an-ip']);
+  assert.equal(d.code, 2);
+  assert.match(d.stderr, /--dns must be "system" or IP addresses/);
   const c = await run(BIN, ['http://127.0.0.1:1']);
   assert.equal(c.code, 2);
   assert.match(c.stderr, /Could not open/);
