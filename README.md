@@ -193,7 +193,7 @@ npx github:manishjan1811/golive-check example.com --psi-key YOUR_KEY
 ```
 
 > [!NOTE]
-> With `--psi`, the page address is sent to Google to test. Everything else stays between your computer and your site.
+> With `--psi`, the page address is sent to Google's PageSpeed service, which opens the page to test it. "What it sends" in the expert section lists every other request.
 
 <br>
 

@@ -193,7 +193,7 @@ npx github:manishjan1811/golive-check example.com --psi-key YOUR_KEY
 ```
 
 > [!NOTE]
-> `--psi` ke saath page ka address test ke liye Google ko jaata hai. Baaki sab tumhare computer aur tumhari site ke beech rehta hai.
+> `--psi` ke saath page ka address Google ki PageSpeed service ko jaata hai, jo test ke liye page kholti hai. Baaki har request ki list experts section ke "Ye kya bhejta hai" me hai.
 
 <br>
 
