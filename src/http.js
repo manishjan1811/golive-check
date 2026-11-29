@@ -20,7 +20,10 @@ function errorText(e) {
 }
 
 // Pages that firewalls and bot checks show instead of the real answer.
-export const CHALLENGE = /Just a moment\.\.\.|cf-chl-|challenge-platform|Attention Required! \| Cloudflare|_Incapsula_Resource|Incapsula incident|Sucuri WebSite Firewall|Request blocked\.|AwsWafIntegration|DDoS protection by|Access Denied<\/h1>[\s\S]{0,200}Reference #/i;
+// A firewall / bot-check page, not a normal page behind one. Cloudflare adds a passive script
+// (/cdn-cgi/challenge-platform/scripts/jsd/main.js) to ordinary pages; only the interactive
+// challenge loads /cdn-cgi/challenge-platform/h/… or sets cf_chl_opt.
+export const CHALLENGE = /Just a moment\.\.\.|cf-chl-|cf_chl_opt|challenge-platform\/h\/|Attention Required! \| Cloudflare|_Incapsula_Resource|Incapsula incident|Sucuri WebSite Firewall|Request blocked\.|AwsWafIntegration|DDoS protection by|Access Denied<\/h1>[\s\S]{0,200}Reference #/i;
 
 export function isTlsError(message) {
   return /certificate|TLS|SSL/i.test(message || '');

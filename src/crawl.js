@@ -190,7 +190,9 @@ export function interleaveByGroup(urls) {
 
 /** "Blog posts", "Product pages", "ReadNews pages": a plain name for a template group. */
 export function templateLabel(key) {
-  const word = key.split('/').filter((x) => x && x !== ':slug' && !LOCALE.test(x))[0];
+  // The folder nearest the page names it best: /shop/products/:slug → "Product pages", and a
+  // GitHub project site's /repo-name/ prefix doesn't take over every label.
+  const word = key.split('/').filter((x) => x && x !== ':slug' && !LOCALE.test(x)).at(-1);
   if (!word) return 'Pages';
   let raw;
   try {

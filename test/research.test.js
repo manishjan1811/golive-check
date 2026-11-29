@@ -293,7 +293,10 @@ test('template groups and their names', () => {
   assert.equal(templateLabel('/categories/:slug'), 'Category pages');
   assert.equal(templateLabel('/:slug'), 'Pages');
   assert.equal(templateLabel('/ReadNews.aspx'), 'ReadNews pages', 'a script name is not a plural');
-  assert.equal(templateLabel('/api/file/:slug'), 'API pages');
+  assert.equal(templateLabel('/api/file/:slug'), 'File pages');
+  assert.equal(templateLabel('/api/:slug'), 'API pages');
+  assert.equal(templateLabel('/vapt-notes/pages/web/:slug'), 'Web pages', 'a project-site prefix does not name the group');
+  assert.equal(templateLabel('/shop/products/:slug'), 'Product pages');
 });
 
 function siteServer() {
