@@ -20,6 +20,8 @@ export const FAKE = {
   anon: fakeJwt({ iss: 'supabase', ref: REF, role: 'anon', iat: 1700000000, exp: 2000000000 }),
   stripe: ['sk', 'live', 'DEMO0000000000000000000000'].join('_'),
   razorpayTest: ['rzp', 'test', 'DEMO0000000000'].join('_'),
+  dbUrl: ['postgres://shop', ':', 'Demo-Pass-123', '@db.internal:5432/shop'].join(''),
+  braintree: ['access_token', '$production$', 'demo00demo00demo', '$', '0123456789abcdef0123456789abcdef'].join(''),
 };
 
 const LONG_AR = 'مرحبا بكم في متجرنا الجديد. نحن نبيع أفضل المنتجات بأفضل الأسعار في المدينة، مع توصيل سريع إلى باب منزلك.';
@@ -52,7 +54,22 @@ function badSite(req, res, host) {
     case '/assets/vendor-demo.js':
       return send(200, 'application/javascript', 'export function createClient(u,k){return{from(){return{select(){}}},storage:{from(){return{list(){}}}}}}');
     case '/assets/chunk-lazy.js':
-      return send(200, 'application/javascript', 'export const cfg={name:"VITE_SUPABASE_SERVICE_ROLE_KEY",api:"http://localhost:8000/api"};');
+      return send(200, 'application/javascript', 'export const cfg={name:"VITE_SUPABASE_SERVICE_ROLE_KEY",api:"http://localhost:8000/api"};fetch("/api/config");fetch("/api/users");fetch("/api/orders/cancel");');
+    case '/api/config':
+      return send(200, 'application/json', JSON.stringify({ db: FAKE.dbUrl, region: 'ap-south-1', features: { chat: true } }));
+    case '/api/secrets':
+      return send(200, 'application/json', JSON.stringify({ paymentToken: FAKE.braintree, mailer: { apiToken: 'demo0000demo0000demo0000' } }));
+    case '/api/users':
+      return send(200, 'application/json', JSON.stringify([1, 2, 3, 4].map((i) => ({ id: i, email: `user${i}@shop-customer.test` }))));
+    case '/api/orders/cancel':
+      return send(500, 'text/plain', 'This must never be called by a scanner');
+    case '/api/mcp':
+      if (req.method === 'POST') return send(200, 'application/json', JSON.stringify({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', serverInfo: { name: 'demo-tools', version: '1.0' }, capabilities: { tools: {} } } }));
+      return send(405, 'text/plain', 'POST only');
+    case '/.svn/entries':
+      return send(200, 'application/octet-stream', '12\n');
+    case '/.htaccess':
+      return send(200, 'application/octet-stream', 'RewriteEngine On\nRewriteRule ^admin$ /secret-admin [L]\n');
     case '/assets/index-demo.js.map':
       return send(
         200,

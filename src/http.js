@@ -19,6 +19,9 @@ function errorText(e) {
   return c?.message || e?.message || String(e);
 }
 
+// Pages that firewalls and bot checks show instead of the real answer.
+export const CHALLENGE = /Just a moment\.\.\.|cf-chl-|challenge-platform|Attention Required! \| Cloudflare|_Incapsula_Resource|Incapsula incident|Sucuri WebSite Firewall|Request blocked\.|AwsWafIntegration|DDoS protection by|Access Denied<\/h1>[\s\S]{0,200}Reference #/i;
+
 export function isTlsError(message) {
   return /certificate|TLS|SSL/i.test(message || '');
 }
@@ -30,6 +33,7 @@ export function isTlsError(message) {
 export function createClient({ timeout = 15000, maxRequests = 250, userAgent = USER_AGENT } = {}) {
   let count = 0;
   const cache = new Map();
+  const stats = { rateLimited: 0, retried: 0, challenged: 0, forbidden: 0, timeouts: 0, failed: 0 };
 
   async function send(url, opts) {
     const { method = 'GET', headers = {}, body, maxBytes = 2_000_000, timeout: t = timeout } = opts;
@@ -75,6 +79,9 @@ export function createClient({ timeout = 15000, maxRequests = 250, userAgent = U
         }
       }
       const buf = chunks.length ? Buffer.concat(chunks).subarray(0, maxBytes) : EMPTY;
+      if (res.status === 429) stats.rateLimited++;
+      if (res.status === 403) stats.forbidden++;
+      if ((res.status === 403 || res.status === 503 || res.status === 429) && CHALLENGE.test(buf.subarray(0, 8192).toString('utf8'))) stats.challenged++;
       let location = null;
       if (h.location) {
         try {
@@ -97,14 +104,27 @@ export function createClient({ timeout = 15000, maxRequests = 250, userAgent = U
         ms: Date.now() - started,
       };
     } catch (e) {
-      return { url, status: 0, error: errorText(e), headers: {}, cookies: [], buf: EMPTY, text: '', ms: Date.now() - started };
+      const error = errorText(e);
+      if (error === 'timed out') stats.timeouts++;
+      else stats.failed++;
+      return { url, status: 0, error, headers: {}, cookies: [], buf: EMPTY, text: '', ms: Date.now() - started };
     }
+  }
+
+  // Slow down and try once more when the site says "too many requests".
+  async function sendPolite(url, opts) {
+    const r = await send(url, opts);
+    if (r.status !== 429 || opts.retry === false || (opts.method && opts.method !== 'GET' && opts.method !== 'HEAD')) return r;
+    const wait = Math.min(Number(r.headers['retry-after']) || 2, 5) * 1000;
+    await new Promise((res) => setTimeout(res, wait));
+    stats.retried++;
+    return send(url, opts);
   }
 
   function request(url, opts = {}) {
     const key = `${opts.method || 'GET'} ${url} ${JSON.stringify(opts.headers || {})} ${opts.body || ''}`;
     if (opts.cache !== false && cache.has(key)) return cache.get(key);
-    const p = send(url, opts);
+    const p = sendPolite(url, opts);
     if (opts.cache !== false) cache.set(key, p);
     return p;
   }
@@ -129,6 +149,7 @@ export function createClient({ timeout = 15000, maxRequests = 250, userAgent = U
   return {
     request,
     follow,
+    stats,
     get count() {
       return count;
     },

@@ -10,6 +10,7 @@ import * as security from './checks/security.js';
 import * as code from './checks/code.js';
 import * as files from './checks/files.js';
 import * as doors from './checks/doors.js';
+import * as apis from './checks/apis.js';
 import * as cms from './checks/cms.js';
 import * as payments from './checks/payments.js';
 import * as seo from './checks/seo.js';
@@ -20,8 +21,9 @@ import * as a11y from './checks/a11y.js';
 import * as privacy from './checks/privacy.js';
 import * as language from './checks/language.js';
 import * as backend from './checks/backend.js';
+import * as quality from './checks/quality.js';
 
-const MODULES = [https, domain, security, code, files, doors, cms, payments, seo, pages, speed, browser, a11y, privacy, language, backend];
+const MODULES = [https, domain, security, code, files, doors, apis, cms, payments, seo, pages, speed, browser, a11y, privacy, language, backend, quality];
 export const GROUPS = MODULES.map((m) => m.group);
 
 export class ScanError extends Error {}

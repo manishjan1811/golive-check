@@ -30,6 +30,8 @@ export function parseCookie(line) {
 }
 
 const SENSITIVE_COOKIE = /sess|^sid$|auth|token|jwt|login|remember|connect\.sid/i;
+// Cookies set by load balancers, CDNs and bot checks. They hold no login, so a missing flag matters less.
+export const INFRA_COOKIE = /^(AWSALB|AWSALBCORS|AWSALBTG|AWSALBTGCORS|AWSELB|AWSELBCORS|__cf_bm|_cfuvid|cf_clearance|__cfruid|ARRAffinity|ARRAffinitySameSite|BIGipServer.*|TS01[0-9a-f]*|incap_ses_.*|visid_incap_.*|nlbi_.*|ak_bmsc|bm_sv|_abck|bm_sz|SERVERID|ROUTEID|X-Mapping-.*)$/;
 
 const DEBUG_SIGNS = [
   [/Traceback \(most recent call last\)/, 'a Python error trace'],
@@ -180,16 +182,17 @@ export async function run(ctx, add) {
   for (const line of all) {
     const c = parseCookie(line);
     const issues = [];
+    const infra = INFRA_COOKIE.test(c.name);
     if (ctx.https && !c.attrs.secure) {
       issues.push('no Secure');
-      serious = true;
+      if (!infra) serious = true;
     }
     if (SENSITIVE_COOKIE.test(c.name) && !c.attrs.httponly) {
       issues.push('no HttpOnly');
       serious = true;
     }
     if (!c.attrs.samesite) issues.push('no SameSite');
-    if (issues.length) problems.push(`${c.name}: ${issues.join(', ')}`);
+    if (issues.length) problems.push(`${c.name}: ${issues.join(', ')}${infra ? ' (load balancer / CDN cookie, no login inside)' : ''}`);
   }
   add({
     id: 'security.cookies',

@@ -124,7 +124,7 @@ Every problem gets one of three colours:
 
 ## 🔍 What it checks
 
-More than 100 checks in 15 groups. Each one says what it found, why it matters, and how to fix it.
+More than 110 checks in 18 groups. Each one says what it found, why it matters, and how to fix it.
 
 First, GoLive Check works out what kind of site it is looking at, and adds the checks that matter for it:
 
@@ -141,13 +141,15 @@ First, GoLive Check works out what kind of site it is looking at, and adds the c
 | 🔒 **HTTPS & domain** | HTTPS works, certificate is valid and not expiring, old TLS 1.0 / 1.1 is off, `http://` moves to `https://`, `www` and non-`www` both work, no `http://` files on the page |
 | 📧 **Email & domain** | SPF, DMARC and DKIM (so your email does not land in spam and nobody can fake it), CAA, domain renewal date, subdomains that point to a deleted service (subdomain takeover) |
 | 🛡 **Security settings** | HSTS, Content-Security-Policy, clickjacking, nosniff, Referrer-Policy, Permissions-Policy, cookie flags, CORS, software versions, debug pages, `security.txt`, server software that no longer gets security fixes (old PHP, Apache 2.2) |
-| 🔑 **Keys & code** | Secret keys in the HTML, the JavaScript and source maps (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys and more), `VITE_` / `NEXT_PUBLIC_` settings with secret names, public source maps, development builds, `localhost` addresses, old libraries with their known CVEs from the OSV database (jQuery, Bootstrap, AngularJS, DOMPurify, and any versioned package from jsDelivr, unpkg or cdnjs), risky third-party scripts (polyfill.io, CDN files without an integrity check) |
-| 📂 **Leaked files** | 34 risky files: `.env`, `.git`, database dumps, site backups, `wp-config.php` / Joomla / Magento config copies, logs, `phpinfo`, editor settings, plus folder listings |
+| 🔑 **Keys & code** | Secret keys in the HTML, the JavaScript and source maps (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, PayPal / Braintree, Facebook and Google OAuth tokens, Teams webhooks, database connection strings with a password, private keys and more), `VITE_` / `NEXT_PUBLIC_` settings with secret names, public source maps, development builds, `localhost` addresses, old libraries with their known CVEs from the OSV database (jQuery, Bootstrap, AngularJS, DOMPurify, and any versioned package from jsDelivr, unpkg or cdnjs), risky third-party scripts (polyfill.io, CDN files without an integrity check) |
+| 📂 **Leaked files** | 42 risky files: `.env`, `.git`, `.svn`, `.hg`, `.bzr`, `CVS`, database dumps, site backups, `wp-config.php` / Joomla / Magento config copies, `.htaccess`, `nginx.conf`, `Dockerfile`, logs, `phpinfo`, editor settings, plus folder listings |
 | 🚪 **Admin & API doors** | phpMyAdmin, Adminer, Spring Boot actuator, Laravel Telescope, debug consoles, Swagger / OpenAPI docs, GraphQL introspection, public admin login pages |
+| 🔌 **API endpoints** | Finds the APIs the site uses (in its JavaScript, and the calls the page makes with `--browser`), then tries the names next to them (`/api/config` found, so `/api/secrets`, `/api/env`, `/api/debug`…). Reports secrets and passwords in API answers, lists of people's email addresses, open MCP servers for AI agents, public `/metrics` and loose CORS. Only GET requests, and never to endpoints whose names suggest they change data (`delete`, `pay`, `spawn`, `logout`…) |
 | 🧩 **CMS & plugins** | WordPress core, plugin and theme versions (compared with wordpress.org), usernames on show, `xmlrpc.php`, open setup page; Joomla, Drupal and Magento version leaks |
 | 💳 **Payments & policies** | Test payment keys or sandbox on the live site (Stripe, Razorpay, PayPal, Cashfree, PhonePe, Paytm, PayU), refund / shipping / terms / contact pages, Product data with price |
 | 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, text in the HTML, h1, alt text, real 404 page, "Lorem ipsum" left behind, structured data |
-| 🕸 **All pages** | Reads up to 25 pages from the sitemap and links (safely: follows robots.txt, never opens logout, delete or add-to-cart links). Broken links on your site and to other sites, links that go through redirects, missing or repeated titles and descriptions, h1 on every page, noindex pages listed in the sitemap, canonical, http:// files, alt text, broken sitemap addresses |
+| 🕸 **All pages** | Reads up to 25 pages from the sitemap and links (safely: follows robots.txt, never opens logout, delete or add-to-cart links). Broken links on your site and to other sites, links that go through redirects, missing or repeated titles and descriptions, h1 on every page, noindex pages listed in the sitemap, canonical, http:// files, alt text, broken sitemap addresses, and links to cloud storage or sites that were deleted, which anyone could claim (broken link hijacking). Single-page apps are crawled from the links the browser sees, with `--browser` |
+| 🧭 **How complete this check is** | Says when a firewall or bot check (Cloudflare, Akamai, Imperva, Sucuri, AWS WAF), rate limits or timeouts got in the way, so a short list of problems is never mistaken for a clean site. GoLive Check slows down and retries once when a site says "too many requests" |
 | ⚡ **Speed** | Server response time, HTML size, images over 300 KB, images without width / height or lazy loading, scripts that block the page, browser caching, HTTP/2 and HTTP/3, font display, third-party scripts, compression, JavaScript size. Google PageSpeed score and Core Web Vitals with `--psi` |
 | ♿ **Accessibility** | Zoom not blocked, form fields with labels, buttons and links with names, heading order; text contrast with `--browser` |
 | 📱 **Real browser** (`--browser`) | JavaScript errors, files that fail to load, Core Web Vitals, sideways scrolling on phones, page weight, tracking cookies before consent, a phone screenshot |
@@ -405,8 +407,9 @@ Checks
   --psi                  Also get Google PageSpeed scores (needs a free API key)
   --psi-key <key>        PageSpeed API key (or the PAGESPEED_API_KEY variable)
   --pages <number>       Pages to read for All pages and Speed (default 25, 0 = home page)
-  --only <groups>        https, domain, security, code, files, doors, cms, payments, seo,
-                         pages, speed, browser, a11y, privacy, language, backend
+  --only <groups>        https, domain, security, code, files, doors, api, cms, payments,
+                         seo, pages, speed, browser, a11y, privacy, language, backend,
+                         quality
   --offline              No outside services (osv.dev, rdap.org, wordpress.org, public
                          DNS, links to other sites, PageSpeed)
   --max-js <number>      JavaScript files to read (default 40)
@@ -435,7 +438,7 @@ Reports
 
 **Exit codes:** `0` nothing at the `--fail-on` level, `1` problems found, `2` could not run.
 
-**What it sends:** up to 25 page loads (`--pages`), with `--browser` one full page load in Chrome (including the page's own third-party scripts), the names and versions of JavaScript libraries it finds to osv.dev, HEAD requests to check where links go (at most 30 to other sites), the site's own JavaScript (lazy chunks too, up to `--max-js`), about 70 small requests for known files and pages, DNS lookups for the email records (through 1.1.1.1 and 8.8.8.8, so a record you just added shows at once), one renewal-date lookup on rdap.org, version lookups on api.wordpress.org for WordPress sites, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
+**What it sends:** up to 25 page loads (`--pages`), about 30 GET requests to API paths the site uses and the names next to them, one MCP handshake (`initialize`, no tool is called) to `/mcp` and `/api/mcp`, with `--browser` one full page load in Chrome (including the page's own third-party scripts), the names and versions of JavaScript libraries it finds to osv.dev, HEAD requests to check where links go (at most 30 to other sites), the site's own JavaScript (lazy chunks too, up to `--max-js`), about 70 small requests for known files and pages, DNS lookups for the email records (through 1.1.1.1 and 8.8.8.8, so a record you just added shows at once), one renewal-date lookup on rdap.org, version lookups on api.wordpress.org for WordPress sites, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
 
 **Run from a clone:**
 
@@ -443,7 +446,7 @@ Reports
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 47 tests, no install needed
+npm test                       # 58 tests, no install needed
 node demo/server.js bad 4400   # a local web app full of mistakes, to try it safely
 node demo/server.js shop 4401  # a local WordPress shop full of mistakes
 ```

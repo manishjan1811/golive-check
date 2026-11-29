@@ -259,6 +259,7 @@ export const INSPECT = `(() => {
   const fcp = (performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime || 0;
   return JSON.stringify({
     words: ((document.body && document.body.innerText) || '').trim().split(/\\s+/).filter(Boolean).length,
+    links: [...document.querySelectorAll('a[href]')].map((a) => a.href).filter((h) => /^https?:/.test(h)).slice(0, 300),
     title: document.title,
     overflow: { scrollWidth: document.documentElement.scrollWidth, width, wide },
     a11y: { unlabeled, unnamedButtons, unnamedLinks, noAlt, lowContrast, checkedText: checked },
@@ -274,7 +275,7 @@ export const INSPECT = `(() => {
 export async function inspectPage(cdp, url, { timeout = 25000, screenshot = true } = {}) {
   const page = await newPage(cdp);
   const { send, sessionId } = page;
-  const out = { errors: [], failed: [], bad: [], requests: 0, bytes: 0, cookies: [], screenshot: null, inspect: null, timedOut: false, navError: null };
+  const out = { errors: [], failed: [], bad: [], requests: 0, bytes: 0, cookies: [], screenshot: null, inspect: null, timedOut: false, navError: null, apiCalls: [] };
   const urls = new Map();
   let inflight = 0;
   let lastNet = Date.now();
@@ -295,6 +296,7 @@ export async function inspectPage(cdp, url, { timeout = 25000, screenshot = true
         break;
       case 'Network.requestWillBeSent':
         out.requests++;
+        if ((p.type === 'XHR' || p.type === 'Fetch') && (p.request?.method || 'GET') === 'GET' && out.apiCalls.length < 100) out.apiCalls.push(p.request.url);
         inflight++;
         lastNet = Date.now();
         urls.set(p.requestId, p.request?.url);
