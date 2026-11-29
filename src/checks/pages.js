@@ -106,11 +106,11 @@ export async function run(ctx, add) {
         return null;
       }
     })
-    .filter((u) => u && new URL(u).origin !== ctx.origin && CLAIMABLE.some(([re]) => re.test(new URL(u).hostname)))
+    .filter((u) => u && new URL(u).origin !== ctx.origin && CLAIMABLE.some((x) => x.host.test(new URL(u).hostname)))
     .slice(0, 10);
   const assetChecks = await pool(assetUrls, 4, async (u) => {
     const r = await ctx.client.request(u, { maxBytes: 4096, timeout: 8000 });
-    return { url: u, service: r.status >= 400 ? claimableService(u, r.text) : null };
+    return { url: u, service: r.status >= 400 ? claimableService(u, r.text, r) : null };
   });
   const claimAssets = assetChecks.filter((x) => x.service);
   add({

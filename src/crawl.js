@@ -8,23 +8,42 @@ import { runBrowser } from './checks/browser.js';
 import { TAKEOVER } from './checks/domain.js';
 
 // Cloud storage and hosting that shows a "does not exist" page anyone could claim.
+// Links are different from CNAMEs: bucket and site names on these services are first-come,
+// so Google Cloud Storage stays here even though a GCS CNAME on your own domain is safe.
+// { host, name, page({ status, headers, text, headerText }), skip }
+const S3_REGIONAL = /^[a-z0-9][a-z0-9-]+-[0-9]{12}-[a-z0-9-]+-an\.s3\.[a-z0-9-]+\.amazonaws\.com$/;
 export const CLAIMABLE = [
-  [/(^|\.)s3[.-][\w.-]*amazonaws\.com$|^s3\.amazonaws\.com$/, 'Amazon S3 bucket', /NoSuchBucket/],
-  [/(^|\.)storage\.googleapis\.com$/, 'Google Cloud Storage bucket', /NoSuchBucket|The specified bucket does not exist/],
-  [/\.blob\.core\.windows\.net$/, 'Azure storage account', /The specified (account|container) does not exist|ContainerNotFound/],
-  ...TAKEOVER.filter(([, name]) => name !== 'Amazon S3'),
+  {
+    host: /(^|\.)s3[.-][\w.-]*amazonaws\.com$|^s3\.amazonaws\.com$/,
+    name: 'Amazon S3 bucket',
+    skip: S3_REGIONAL,
+    page: (r) => /NoSuchBucket/.test(r.text) && !/x-guploader-uploadid|aliyunoss/.test(r.headerText),
+  },
+  { host: /(^|\.)storage\.googleapis\.com$/, name: 'Google Cloud Storage bucket', page: (r) => /NoSuchBucket|The specified bucket does not exist/.test(r.text) },
+  { host: /\.blob\.core\.windows\.net$/, name: 'Azure storage account', page: (r) => /The specified (account|container) does not exist|ContainerNotFound/.test(r.text) },
+  ...TAKEOVER.filter((t) => t.page && t.link !== false && t.service !== 'Amazon S3').map((t) => ({ host: t.cname, name: t.service, skip: t.skip, page: t.link || t.page })),
 ];
 
-/** The service name if this response says the bucket or site behind the address no longer exists. */
-export function claimableService(url, body) {
+/**
+ * The service name if this response says the bucket or site behind the address no longer exists.
+ * `res` is the rest of the answer ({ status, headers }) when known.
+ */
+export function claimableService(url, body, res = {}) {
   let host;
   try {
     host = new URL(url).hostname;
   } catch {
     return null;
   }
-  const hit = CLAIMABLE.find(([re, , sign]) => re.test(host) && sign.test(body || ''));
-  return hit ? hit[1] : null;
+  const headers = res.headers || {};
+  const r = {
+    status: res.status || 0,
+    headers,
+    text: body || '',
+    headerText: Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join('\n').toLowerCase(),
+  };
+  const hit = CLAIMABLE.find((c) => c.host.test(host) && !c.skip?.test(host) && c.page(r));
+  return hit ? hit.name : null;
 }
 
 const ASSET = /\.(?:jpe?g|png|gif|webp|avif|svg|ico|bmp|pdf|zip|rar|7z|gz|tgz|tar|mp4|mp3|wav|webm|mov|avi|woff2?|ttf|eot|otf|css|js|mjs|map|json|xml|txt|csv|xlsx?|docx?|pptx?|exe|dmg|apk|ics)$/i;
@@ -279,7 +298,7 @@ async function doCrawl(ctx) {
       error: nav.final.error || null,
       redirects: nav.chain.length - 1,
       finalUrl: nav.final.url,
-      claimable: nav.final.status >= 400 ? claimableService(nav.final.url, nav.final.text) : null,
+      claimable: nav.final.status >= 400 ? claimableService(nav.final.url, nav.final.text, nav.final) : null,
     };
   };
   const toCheck = [];
