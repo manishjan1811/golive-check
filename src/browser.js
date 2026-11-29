@@ -189,8 +189,11 @@ export const INSPECT = `(() => {
   const fields = [...document.querySelectorAll('input, select, textarea')].filter((el) => !['hidden', 'submit', 'button', 'reset', 'image'].includes((el.type || '').toLowerCase()) && vis(el));
   const unlabeled = fields.filter((el) => !(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !byIds(el.getAttribute('aria-labelledby')) && !el.title)
     .map((el) => desc(el) + (el.name ? '[name=' + el.name + ']' : '') + (el.placeholder ? ' (placeholder only: "' + el.placeholder.slice(0, 30) + '")' : ''));
-  const unnamedButtons = [...document.querySelectorAll('button, [role=button]')].filter(vis).filter((el) => !name(el)).map(desc);
-  const unnamedLinks = [...document.querySelectorAll('a[href]')].filter(vis).filter((el) => !name(el)).map((el) => desc(el) + ' → ' + (el.getAttribute('href') || '').slice(0, 50));
+  const buttons = [...document.querySelectorAll('button, [role=button]')].filter(vis);
+  const anchors = [...document.querySelectorAll('a[href]')].filter(vis);
+  const unnamedButtons = buttons.filter((el) => !name(el)).map(desc);
+  const unnamedLinks = anchors.filter((el) => !name(el)).map((el) => desc(el) + ' → ' + (el.getAttribute('href') || '').slice(0, 50));
+  const headings = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(vis).map((h) => Number(h.tagName[1]));
   const noAlt = [...document.querySelectorAll('img')].filter(vis).filter((i) => !i.hasAttribute('alt')).map((i) => (i.currentSrc || i.src || '').split('/').pop().slice(0, 50));
 
   // Any CSS colour (rgb, hsl, oklab, oklch, lab, color()) to RGBA, using a 1×1 canvas for the modern formats.
@@ -262,7 +265,7 @@ export const INSPECT = `(() => {
     links: [...document.querySelectorAll('a[href]')].map((a) => a.href).filter((h) => /^https?:/.test(h)).slice(0, 300),
     title: document.title,
     overflow: { scrollWidth: document.documentElement.scrollWidth, width, wide },
-    a11y: { unlabeled, unnamedButtons, unnamedLinks, noAlt, lowContrast, checkedText: checked },
+    a11y: { unlabeled, unnamedButtons, unnamedLinks, noAlt, lowContrast, checkedText: checked, counts: { fields: fields.length, buttons: buttons.length, links: anchors.length }, headings },
     timing: { fcp: Math.round(fcp), dcl: Math.round(nav.domContentLoadedEventEnd || 0), load: Math.round(nav.loadEventEnd || 0) },
     vitals: window.__golive || null,
   });

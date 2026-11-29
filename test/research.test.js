@@ -8,7 +8,7 @@ import { TAKEOVER, findTakeover } from '../src/checks/domain.js';
 import * as domain from '../src/checks/domain.js';
 import { claimableService, robotsRules, robotsAllowed, templateGroup, templateLabel, crawl } from '../src/crawl.js';
 import { createClient } from '../src/http.js';
-import { scan } from '../src/scan.js';
+import { scan, summarize } from '../src/scan.js';
 
 // ---------- fake DNS and a fake HTTP client ----------
 const fail = (code) => Promise.reject(Object.assign(new Error(code), { code }));
@@ -338,6 +338,38 @@ test('the crawler follows Allow rules and reads at most 3 pages per template, in
     // The same site gives the same pages every time
     const again = await scan(`${origin}/`, { timeout: 5, pages: 25, only: ['pages'], offline: true });
     assert.deepEqual(again.pages.map((p) => p.url), r.pages.map((p) => p.url));
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
+
+// ---------- 3. not applicable is not a pass ----------
+test('a11y: no form fields, no buttons or links, no headings are skipped, not passed', async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    if (req.url === '/form') return res.end('<!doctype html><html lang="en"><head><title>Form</title></head><body><h1>Contact</h1><h2>Write to us</h2><form><label for="e">Email</label><input id="e" name="email"><button>Send</button></form></body></html>');
+    res.end('<!doctype html><html lang="en"><head><title>Plain</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><p>Just some words.</p></body></html>');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const plain = await scan(`${base}/`, { timeout: 5, pages: 0, only: ['a11y'] });
+    const get = (r, id) => r.results.find((x) => x.id === id);
+    assert.equal(get(plain, 'a11y.labels').status, 'skip');
+    assert.match(get(plain, 'a11y.labels').summary, /^No form fields to check/);
+    assert.equal(get(plain, 'a11y.names').status, 'skip');
+    assert.match(get(plain, 'a11y.names').summary, /^No buttons or links to check/);
+    assert.equal(get(plain, 'a11y.headings').status, 'skip');
+    assert.equal(get(plain, 'a11y.zoom').status, 'pass');
+    // Skips earn no points: only the zoom check (medium) counts, so one medium failure gives 50
+    assert.equal(plain.counts.passed, 1);
+    assert.equal(plain.counts.skipped, 4); // labels, names, contrast (no --browser), headings
+    assert.equal(summarize([...plain.results, { status: 'fail', level: 'medium' }]).score, 50);
+
+    const form = await scan(`${base}/form`, { timeout: 5, pages: 0, only: ['a11y'] });
+    assert.equal(get(form, 'a11y.labels').status, 'pass');
+    assert.equal(get(form, 'a11y.names').status, 'pass');
+    assert.equal(get(form, 'a11y.headings').status, 'pass');
   } finally {
     await new Promise((res) => server.close(res));
   }
