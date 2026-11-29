@@ -9,6 +9,7 @@
   "files": [
     "bin",
     "src",
+    "data",
     "action",
     "action.yml",
     "README.md",

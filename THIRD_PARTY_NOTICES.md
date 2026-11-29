@@ -27,6 +27,17 @@ adapted from the open-source projects below. Only patterns and ideas were used: 
   adapted from `http/exposed-panels` and `http/misconfiguration/installer`. GoLive Check only reads
   these pages with GET and never tries to log in.
 
+## retire.js (RetireJS/retire.js)
+
+- Source: https://github.com/RetireJS/retire.js (`repository/jsrepository-master.json`)
+- NOTICE: Copyright 2018 Erlend Oftedal
+- License: Apache License 2.0 (full text below, the same as for OWASP ZAP)
+- Used in: `data/retire-extractors.json`, built by `scripts/build-retire.mjs`, and read by
+  `src/retire.js`. **Converted:** only the library detection patterns (`filecontent`,
+  `filecontentreplace`, `uri`, `filename`, `hashes`), the npm names and the end-of-life
+  (CWE-1104) ranges are kept; retire's vulnerability list is not used (osv.dev is). The retire.js
+  commit is recorded in the data file. The matching code was written for GoLive Check.
+
 ## Ideas only (no code or patterns copied)
 
 - MDN HTTP Observatory (https://github.com/mdn/mdn-http-observatory, MPL-2.0) and webhint
