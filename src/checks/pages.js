@@ -252,7 +252,7 @@ export async function run(ctx, add) {
     id: 'pages.alt',
     title: 'Alt text on all pages',
     level: 'low',
-    status: noAlt.length ? 'fail' : 'pass',
+    status: !imgs.length ? 'skip' : noAlt.length ? 'fail' : 'pass',
     summary: !imgs.length ? 'No images found' : noAlt.length ? `${noAlt.length} of ${plural(imgs.length, 'image')} ${noAlt.length === 1 ? 'has' : 'have'} no alt text` : imgs.length === 1 ? 'The image has alt text' : `All ${imgs.length} images have alt text`,
     evidence: [...new Set(noAlt.map((i) => path(i.page)))].slice(0, 5).map((p) => `Missing on ${p}`),
     fix: 'Add a short alt="…" to each image (alt="" for decoration only).',

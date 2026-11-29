@@ -174,6 +174,20 @@ export function templateGroup(u) {
   return `/${[locale, ...rest].filter(Boolean).join('/')}`;
 }
 
+/** Order addresses so templates take turns: a1 b1 c1 a2 b2 a3… (stable, never random). */
+export function interleaveByGroup(urls) {
+  const byGroup = new Map();
+  for (const u of urls) {
+    const k = templateGroup(u);
+    if (!byGroup.has(k)) byGroup.set(k, []);
+    byGroup.get(k).push(u);
+  }
+  const lists = [...byGroup.values()];
+  const out = [];
+  for (let i = 0; out.length < urls.length; i++) for (const l of lists) if (i < l.length) out.push(l[i]);
+  return out;
+}
+
 /** "Blog posts", "Product pages", "ReadNews pages": a plain name for a template group. */
 export function templateLabel(key) {
   const word = key.split('/').filter((x) => x && x !== ':slug' && !LOCALE.test(x))[0];
@@ -301,9 +315,11 @@ async function doCrawl(ctx) {
   const queue = [];
   // The same page with different query values (?RetURL=…, ?sort=…) is read at most twice.
   const variants = new Map();
-  // Pages built from one template (/blog/:slug) are read at most PER_TEMPLATE times, in the
-  // order they were found (links on the home page first, then the sitemap).
+  // Pages built from one template (/blog/:slug) are read PER_TEMPLATE at a time, in the order they
+  // were found (links on the home page first, then the sitemap). The rest wait in `overflow` and are
+  // read only when every template has had its turn and the page limit still has room.
   const groups = new Map();
+  const overflow = [];
   const consider = (u) => {
     let n;
     try {
@@ -337,7 +353,7 @@ async function doCrawl(ctx) {
     const g = groups.get(key);
     g.found++;
     if (g.queued >= PER_TEMPLATE) {
-      out.skipped.template++;
+      overflow.push(n);
       return;
     }
     g.queued++;
@@ -390,7 +406,16 @@ async function doCrawl(ctx) {
   }
 
   // Breadth-first, a few pages at a time
-  while (queue.length && out.pages.length < limit) {
+  while (out.pages.length < limit) {
+    if (!queue.length) {
+      if (!overflow.length) break;
+      // Spare room: more pages of the sampled templates, taking turns between templates.
+      const take = interleaveByGroup(overflow).slice(0, limit - out.pages.length);
+      const picked = new Set(take);
+      overflow.splice(0, overflow.length, ...overflow.filter((u) => !picked.has(u)));
+      for (const u of take) groups.get(templateGroup(u)).queued++;
+      queue.push(...take);
+    }
     const batch = queue.splice(0, Math.min(4, limit - out.pages.length));
     const navs = await pool(batch, 4, (u) => client.follow(u, { maxBytes: 3_000_000, headers: { accept: 'text/html,application/xhtml+xml' } }, 5));
     batch.forEach((u, i) => {
@@ -400,6 +425,7 @@ async function doCrawl(ctx) {
     });
   }
   out.skipped.limit = queue.length;
+  out.skipped.template = overflow.length;
   out.groups = [...groups.values()].map((g) => ({
     key: g.key,
     label: templateLabel(g.key),

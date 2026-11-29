@@ -6,7 +6,7 @@ import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { TAKEOVER, findTakeover } from '../src/checks/domain.js';
 import * as domain from '../src/checks/domain.js';
-import { claimableService, robotsRules, robotsAllowed, templateGroup, templateLabel, crawl } from '../src/crawl.js';
+import { claimableService, robotsRules, robotsAllowed, templateGroup, templateLabel, interleaveByGroup, crawl } from '../src/crawl.js';
 import { createClient } from '../src/http.js';
 import { scan, summarize } from '../src/scan.js';
 import { findChrome, browserSupported, launch, inspectPage } from '../src/browser.js';
@@ -264,6 +264,12 @@ test('robots.txt: longest match wins, Allow wins a tie, * and $ (RFC 9309)', () 
   assert.ok(Date.now() - t < 1000);
 });
 
+test('waiting pages take turns between templates', () => {
+  const u = (p) => `https://x.example${p}`;
+  const list = ['/blog/a', '/blog/b', '/blog/c', '/shop/1', '/shop/2', '/news/x'].map(u);
+  assert.deepEqual(interleaveByGroup(list).map((x) => new URL(x).pathname), ['/blog/a', '/shop/1', '/news/x', '/blog/b', '/shop/2', '/blog/c']);
+});
+
 test('template groups and their names', () => {
   const g = (p) => templateGroup(`https://shop.example${p}`);
   assert.equal(g('/'), '/');
@@ -319,7 +325,8 @@ test('the crawler follows Allow rules and reads at most 3 pages per template, in
   try {
     const client = createClient({ timeout: 5000 });
     const nav = await client.follow(`${origin}/`, {});
-    const c = await crawl({ client, origin, url: new URL(`${origin}/`), page: nav.final, chain: nav.chain, opts: { pages: 25, offline: true } });
+    // A tight page limit: every template gets its 3 pages first, the other 7 posts wait.
+    const c = await crawl({ client, origin, url: new URL(`${origin}/`), page: nav.final, chain: nav.chain, opts: { pages: 8, offline: true } });
     const paths = c.pages.map((p) => new URL(p.url).pathname + new URL(p.url).search);
     assert.ok(paths.includes('/private/press-kit'), 'Allow beats the shorter Disallow');
     assert.ok(!paths.includes('/private/secret'));
@@ -331,13 +338,25 @@ test('the crawler follows Allow rules and reads at most 3 pages per template, in
     assert.equal(c.skipped.robots, 1);
     assert.deepEqual(c.groups.find((g) => g.key === '/blog/:slug'), { key: '/blog/:slug', label: 'Blog posts', found: 10, checked: 3 });
 
-    const r = await scan(`${origin}/`, { timeout: 5, pages: 25, only: ['pages'], offline: true });
+    // With room to spare, the waiting posts are read too: sampling sets the order, not a hard cap.
+    const roomy = await crawl({ client, origin, url: new URL(`${origin}/`), page: nav.final, chain: nav.chain, opts: { pages: 25, offline: true } });
+    const roomyPaths = roomy.pages.map((p) => new URL(p.url).pathname);
+    assert.equal(roomyPaths.filter((p) => p.startsWith('/blog/')).length, 10);
+    assert.deepEqual(roomyPaths.filter((p) => p.startsWith('/blog/')).slice(0, 3), ['/blog/post-1/', '/blog/post-2/', '/blog/post-3/']);
+    assert.ok(roomyPaths.indexOf('/blog/post-4/') > roomyPaths.indexOf('/search'), 'other templates come before the 4th post');
+    assert.equal(roomy.skipped.template, 0);
+
+    const r = await scan(`${origin}/`, { timeout: 5, pages: 8, only: ['pages'], offline: true });
     const ev = r.results.find((x) => x.id === 'pages.crawled').evidence;
     assert.ok(ev.includes('Blog posts (/blog/:slug): 3 of 10 checked'), ev.join(' | '));
     assert.ok(ev.includes('1 skipped because they are the same page with other query values'));
     assert.ok(ev.includes('1 skipped because robots.txt blocks them'));
+    // No images anywhere: nothing to check is a skip, not a free pass
+    assert.equal(r.results.find((x) => x.id === 'pages.alt').status, 'skip');
+    const seo = await scan(`${origin}/`, { timeout: 5, pages: 0, only: ['seo'], offline: true });
+    assert.equal(seo.results.find((x) => x.id === 'seo.alt').status, 'skip');
     // The same site gives the same pages every time
-    const again = await scan(`${origin}/`, { timeout: 5, pages: 25, only: ['pages'], offline: true });
+    const again = await scan(`${origin}/`, { timeout: 5, pages: 8, only: ['pages'], offline: true });
     assert.deepEqual(again.pages.map((p) => p.url), r.pages.map((p) => p.url));
   } finally {
     await new Promise((res) => server.close(res));
