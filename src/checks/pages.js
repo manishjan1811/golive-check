@@ -1,5 +1,5 @@
 // Checks across every page the crawler read, not just the home page.
-import { crawl, claimableService, CLAIMABLE } from '../crawl.js';
+import { crawl, claimableService, CLAIMABLE, PER_TEMPLATE } from '../crawl.js';
 import { plural, pool, shortPath } from '../util.js';
 
 export const group = { id: 'pages', name: 'All pages' };
@@ -36,6 +36,10 @@ export async function run(ctx, add) {
   if (c.skipped.unsafe) skipped.push(`${c.skipped.unsafe} skipped because they could change something (logout, delete, add to cart…)`);
   if (c.skipped.variants) skipped.push(`${c.skipped.variants} skipped because they are the same page with other query values`);
   if (c.fromBrowser) skipped.push(`${plural(c.fromBrowser, 'link')} found by the browser, because the HTML has almost none (single-page app)`);
+  // Pages that share one template are sampled, not all read: say which ones and how many.
+  const sampled = (c.groups || []).filter((g) => g.found > g.checked && g.found > PER_TEMPLATE).sort((a, b) => b.found - a.found);
+  for (const g of sampled.slice(0, 5)) skipped.push(`${g.label} (${g.key}): ${g.checked} of ${g.found} checked`);
+  if (sampled.length > 5) skipped.push(`…and ${plural(sampled.length - 5, 'more page type')} sampled the same way`);
   add({
     id: 'pages.crawled',
     title: 'Pages checked',

@@ -2,10 +2,13 @@
 // template groups in the crawler, "not applicable" a11y checks, and our page script in an isolated world.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { TAKEOVER, findTakeover } from '../src/checks/domain.js';
 import * as domain from '../src/checks/domain.js';
-import { claimableService } from '../src/crawl.js';
+import { claimableService, robotsRules, robotsAllowed, templateGroup, templateLabel, crawl } from '../src/crawl.js';
+import { createClient } from '../src/http.js';
+import { scan } from '../src/scan.js';
 
 // ---------- fake DNS and a fake HTTP client ----------
 const fail = (code) => Promise.reject(Object.assign(new Error(code), { code }));
@@ -231,5 +234,112 @@ test('links to deleted services: GCS still counts, GitHub needs the real "no sit
   assert.equal(claimableService('https://acme.azurewebsites.net/', '<h1>404 Web Site not found.</h1>', { status: 404 }), 'Microsoft Azure');
   assert.equal(claimableService('https://acme.azurewebsites.net/', '<title>Microsoft Azure Web App - Error 404</title>', { status: 404 }), null);
   assert.equal(claimableService('https://acme.herokuapp.com/', '<iframe src="//www.herokucdn.com/error-pages/no-such-app.html">', { status: 404 }), 'Heroku');
+});
+
+// ---------- 2. crawler ----------
+test('robots.txt: longest match wins, Allow wins a tie, * and $ (RFC 9309)', () => {
+  const ok = (txt, path) => robotsAllowed(robotsRules(txt), path);
+  assert.equal(ok('User-agent: *\nAllow: /p\nDisallow: /\n', '/page'), true, 'longer Allow wins');
+  assert.equal(ok('User-agent: *\nAllow: /folder\nDisallow: /folder\n', '/folder/page'), true, 'tie goes to Allow');
+  assert.equal(ok('User-agent: *\nAllow: /page\nDisallow: /*.htm\n', '/page.htm'), false, 'longer Disallow wins');
+  assert.equal(ok('User-agent: *\nAllow: /$\nDisallow: /\n', '/'), true);
+  assert.equal(ok('User-agent: *\nAllow: /$\nDisallow: /\n', '/page'), false);
+  assert.equal(ok('User-agent: *\nDisallow: /*.php$\n', '/index.php'), false);
+  assert.equal(ok('User-agent: *\nDisallow: /*.php$\n', '/index.php?x=1'), true);
+  assert.equal(ok('User-agent: *\nDisallow: /fish*\n', '/fish.html'), false);
+  assert.equal(ok('User-agent: *\nDisallow: /fish*\n', '/Fish.html'), true, 'paths are case-sensitive');
+  assert.equal(ok('User-agent: *\nDisallow:\n', '/anything'), true, 'empty Disallow blocks nothing');
+  assert.equal(ok('User-agent: *\nDisallow: /\n', '/robots.txt'), true);
+  assert.equal(ok('User-agent: *\nDisallow: /café\n', '/caf%C3%A9/menu'), false, 'percent-encoding is compared the same way');
+  // Our own group wins over "*"; several "*" groups are combined
+  assert.equal(ok('User-agent: *\nDisallow: /\n\nUser-agent: golive-check\nAllow: /\n', '/shop'), true);
+  assert.equal(ok('User-agent: *\nDisallow: /a/\n\nUser-agent: Googlebot\nDisallow: /b/\n\nUser-agent: *\nDisallow: /c/\n', '/c/1'), false);
+  assert.equal(ok('User-agent: *\nDisallow: /a/\n\nUser-agent: Googlebot\nDisallow: /b/\n', '/b/1'), true);
+  // Consecutive user-agent lines share one group
+  assert.equal(ok('User-agent: Googlebot\nUser-agent: *\nDisallow: /private\n', '/private/x'), false);
+  // A hostile pattern cannot hang the crawler
+  const t = Date.now();
+  assert.equal(ok(`User-agent: *\nDisallow: /${'*a'.repeat(30)}*b$\n`, `/${'a'.repeat(5000)}`), true);
+  assert.ok(Date.now() - t < 1000);
+});
+
+test('template groups and their names', () => {
+  const g = (p) => templateGroup(`https://shop.example${p}`);
+  assert.equal(g('/'), '/');
+  assert.equal(g('/about'), '/about');
+  assert.equal(g('/about/'), '/about');
+  assert.equal(g('/blog/my-first-post/'), '/blog/:slug');
+  assert.equal(g('/blog/index.html'), '/blog');
+  assert.equal(g('/index.php?route=product/category'), '/index.php');
+  assert.equal(g('/my-docs/intro'), '/my-docs/:slug', 'not a language prefix');
+  assert.equal(g('/en/blog/my-first-post'), '/en/blog/:slug');
+  assert.equal(g('/en/about'), '/en/about');
+  assert.equal(g('/pt-br/blog/x'), '/pt-br/blog/:slug');
+  assert.equal(g('/product/123/reviews'), '/product/:slug/:slug');
+  assert.equal(g('/u/550e8400-e29b-41d4-a716-446655440000/'), '/u/:slug');
+  assert.equal(g('/orders/5f3c1a2b9e8d7c6b5a4f3e2d/items'), '/orders/:slug/:slug');
+  assert.equal(g('/12345'), '/:slug');
+  assert.equal(g('/showthread.asp?id=4'), '/showthread.asp');
+  assert.equal(templateLabel('/blog/:slug'), 'Blog posts');
+  assert.equal(templateLabel('/en/news/:slug'), 'News posts');
+  assert.equal(templateLabel('/products/:slug'), 'Product pages');
+  assert.equal(templateLabel('/categories/:slug'), 'Category pages');
+  assert.equal(templateLabel('/:slug'), 'Pages');
+  assert.equal(templateLabel('/ReadNews.aspx'), 'ReadNews pages', 'a script name is not a plural');
+  assert.equal(templateLabel('/api/file/:slug'), 'API pages');
+});
+
+function siteServer() {
+  const html = (title, body) => `<!doctype html><html lang="en"><head><title>${title}</title><meta name="description" content="${title}"></head><body><h1>${title}</h1>${body}</body></html>`;
+  const posts = Array.from({ length: 10 }, (_, i) => `/blog/post-${i + 1}/`);
+  return http.createServer((req, res) => {
+    const host = `http://${req.headers.host}`;
+    const send = (status, type, body) => {
+      res.writeHead(status, { 'content-type': type });
+      res.end(body);
+    };
+    const u = new URL(req.url, host);
+    if (u.pathname === '/robots.txt') return send(200, 'text/plain', 'User-agent: *\nDisallow: /private/\nAllow: /private/press-kit\n');
+    if (u.pathname === '/sitemap.xml') return send(200, 'application/xml', `<urlset>${[...posts].reverse().map((p) => `<url><loc>${host}${p}</loc></url>`).join('')}</urlset>`);
+    if (u.pathname === '/') {
+      const links = ['/about', '/private/secret', '/private/press-kit', ...posts, '/search?q=1', '/search?q=2', '/search?q=3'];
+      return send(200, 'text/html', html('Home', links.map((l) => `<a href="${l}">${l}</a>`).join(' ')));
+    }
+    if (u.pathname === '/about' || u.pathname === '/private/press-kit' || u.pathname === '/search' || posts.includes(u.pathname)) return send(200, 'text/html', html(`Page ${u.pathname}${u.search}`, '<p>Hello</p>'));
+    if (u.pathname === '/private/secret') return send(200, 'text/html', html('Secret', ''));
+    return send(404, 'text/html', 'Not found');
+  });
+}
+
+test('the crawler follows Allow rules and reads at most 3 pages per template, in link order', async () => {
+  const server = siteServer();
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const client = createClient({ timeout: 5000 });
+    const nav = await client.follow(`${origin}/`, {});
+    const c = await crawl({ client, origin, url: new URL(`${origin}/`), page: nav.final, chain: nav.chain, opts: { pages: 25, offline: true } });
+    const paths = c.pages.map((p) => new URL(p.url).pathname + new URL(p.url).search);
+    assert.ok(paths.includes('/private/press-kit'), 'Allow beats the shorter Disallow');
+    assert.ok(!paths.includes('/private/secret'));
+    assert.deepEqual(paths.filter((p) => p.startsWith('/blog/')), ['/blog/post-1/', '/blog/post-2/', '/blog/post-3/'], 'the first three, in link order');
+    assert.deepEqual(paths.filter((p) => p.startsWith('/search')), ['/search?q=1', '/search?q=2'], 'query variants are still read at most twice');
+    assert.equal(c.pages.find((p) => p.url.endsWith('/blog/post-2/')).group, '/blog/:slug');
+    assert.equal(c.pages[0].group, '/');
+    assert.equal(c.skipped.template, 7);
+    assert.equal(c.skipped.robots, 1);
+    assert.deepEqual(c.groups.find((g) => g.key === '/blog/:slug'), { key: '/blog/:slug', label: 'Blog posts', found: 10, checked: 3 });
+
+    const r = await scan(`${origin}/`, { timeout: 5, pages: 25, only: ['pages'], offline: true });
+    const ev = r.results.find((x) => x.id === 'pages.crawled').evidence;
+    assert.ok(ev.includes('Blog posts (/blog/:slug): 3 of 10 checked'), ev.join(' | '));
+    assert.ok(ev.includes('1 skipped because they are the same page with other query values'));
+    assert.ok(ev.includes('1 skipped because robots.txt blocks them'));
+    // The same site gives the same pages every time
+    const again = await scan(`${origin}/`, { timeout: 5, pages: 25, only: ['pages'], offline: true });
+    assert.deepEqual(again.pages.map((p) => p.url), r.pages.map((p) => p.url));
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
 });
 

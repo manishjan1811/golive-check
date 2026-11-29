@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { startDemo } from '../demo/server.js';
 import { scan } from '../src/scan.js';
-import { robotsRules, normalize, UNSAFE } from '../src/crawl.js';
+import { robotsRules, robotsAllowed, normalize, UNSAFE } from '../src/crawl.js';
 
 test('robots.txt rules, link clean-up and unsafe links', () => {
   const rules = robotsRules('User-agent: Googlebot\nDisallow: /x\n\nUser-agent: *\nDisallow: /my-account/\nDisallow: /*?orderby=\nDisallow: /*.pdf$\nAllow: /\n');
-  const blocked = (p) => rules.some((re) => re.test(p));
+  const blocked = (p) => !robotsAllowed(rules, p);
   assert.ok(blocked('/my-account/orders'));
   assert.ok(blocked('/shop/?orderby=price'));
   assert.ok(blocked('/files/menu.pdf'));

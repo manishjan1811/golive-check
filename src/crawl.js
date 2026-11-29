@@ -61,33 +61,137 @@ export function normalize(u) {
   return x.href;
 }
 
-/** Disallow rules for "User-agent: *" as regexes ("*" and "$" supported). */
-export function robotsRules(text) {
-  const rules = [];
-  let agents = [];
-  let inRules = false;
-  for (const raw of String(text).split(/\r?\n/)) {
+// ---------- robots.txt (RFC 9309) ----------
+const BOT = 'golive-check';
+
+/** True when the path matches a robots.txt pattern ("*" is any text). Linear-time, so a hostile file cannot hang us. */
+function wildcard(pat, str) {
+  let p = 0;
+  let s = 0;
+  let star = -1;
+  let mark = 0;
+  while (s < str.length) {
+    if (p < pat.length && pat[p] !== '*' && pat[p] === str[s]) {
+      p++;
+      s++;
+    } else if (p < pat.length && pat[p] === '*') {
+      star = p++;
+      mark = s;
+    } else if (star !== -1) {
+      p = star + 1;
+      s = ++mark;
+    } else return false;
+  }
+  while (p < pat.length && pat[p] === '*') p++;
+  return p === pat.length;
+}
+
+// Compare paths the same way on both sides: non-ASCII and spaces percent-encoded, %xx in capitals.
+const encodePath = (v) => {
+  let out = '';
+  for (const ch of v) {
+    if (/[\x21-\x7e]/.test(ch)) out += ch;
+    else {
+      try {
+        out += encodeURIComponent(ch);
+      } catch {
+        out += ch;
+      }
+    }
+  }
+  return out.replace(/%[0-9a-f]{2}/gi, (m) => m.toUpperCase());
+};
+
+/**
+ * Allow and Disallow rules that apply to us, as [{ allow, pattern, length }]: the groups for
+ * "golive-check" when the file has any, otherwise the "User-agent: *" groups (RFC 9309).
+ */
+export function robotsRules(text, agent = BOT) {
+  const groups = [];
+  let cur = null;
+  for (const raw of String(text).replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)) {
     const line = raw.replace(/#.*$/, '').trim();
-    if (!line) continue;
     const i = line.indexOf(':');
     if (i < 0) continue;
     const key = line.slice(0, i).trim().toLowerCase();
     const value = line.slice(i + 1).trim();
     if (key === 'user-agent') {
-      if (inRules) {
-        agents = [];
-        inRules = false;
+      if (!cur || cur.closed) {
+        cur = { agents: [], rules: [], closed: false };
+        groups.push(cur);
       }
-      agents.push(value.toLowerCase());
-    } else if (key === 'disallow' || key === 'allow') {
-      inRules = true;
-      if (key === 'disallow' && value && agents.includes('*')) {
-        const re = value.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\\\$$/, '$');
-        rules.push(new RegExp(`^${re}`));
-      }
+      cur.agents.push(value.split(/[/\s]/)[0].toLowerCase());
+    } else if ((key === 'allow' || key === 'disallow') && cur) {
+      cur.closed = true;
+      if (!value) continue; // "Disallow:" with nothing after it blocks nothing
+      let pattern = encodePath(value.startsWith('/') || value.startsWith('*') ? value : `/${value}`).replace(/\*+/g, '*');
+      const length = pattern.length;
+      const end = pattern.endsWith('$');
+      if (end) pattern = pattern.slice(0, -1);
+      cur.rules.push({ allow: key === 'allow', pattern, end, length });
     }
   }
-  return rules;
+  const mine = groups.filter((g) => g.agents.includes(agent.toLowerCase()));
+  return (mine.length ? mine : groups.filter((g) => g.agents.includes('*'))).flatMap((g) => g.rules);
+}
+
+/** May we open this path (with its ?query)? The longest matching rule wins; Allow wins a tie. */
+export function robotsAllowed(rules, path) {
+  const p = encodePath(path);
+  if (p === '/robots.txt') return true;
+  let best = null;
+  for (const r of rules) {
+    if (!wildcard(r.end ? r.pattern : `${r.pattern}*`, p)) continue;
+    if (!best || r.length > best.length || (r.length === best.length && r.allow && !best.allow)) best = r;
+  }
+  return !best || best.allow;
+}
+
+// ---------- page templates ----------
+// A language prefix: an ISO 639-1 code, maybe with a region (/en/, /pt-br/, /zh-hant/, /es-419/).
+const LANGS = 'aa ab af ak am an ar as av ay az ba be bg bi bm bn bo br bs ca ce ch co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik io is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb nd ne ng nl nn no nr nv ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn so sq sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu';
+const LOCALE = new RegExp(`^(?:${LANGS.split(' ').join('|')})(?:[-_](?:[a-z]{2}|\\d{3}|hans|hant))?$`, 'i');
+const ID = /^\d+$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^(?=.*\d)[0-9a-f]{8,}$/i;
+const INDEX = /^(index|default)\.\w+$/i;
+export const PER_TEMPLATE = 3;
+
+/**
+ * Pages that most likely share one template get the same key: the last part of the address,
+ * number ids and hex ids become ":slug" (/blog/my-post → /blog/:slug, /en/shop/42/red → /en/shop/:slug/:slug).
+ * Top-level pages keep their own name (/about, /contact), and a language prefix (/en/) is kept.
+ */
+export function templateGroup(u) {
+  let parts;
+  try {
+    parts = new URL(u).pathname.split('/').filter(Boolean);
+  } catch {
+    return '/';
+  }
+  // /blog/index.html is the /blog page; a front controller at the top (/index.php?route=…) keeps its name.
+  if (parts.length > 1 && INDEX.test(parts[parts.length - 1])) parts.pop();
+  const locale = parts.length > 1 && LOCALE.test(parts[0]) ? parts.shift() : null;
+  const rest = parts.map((seg, i) => (ID.test(seg) || (i === parts.length - 1 && parts.length > 1) ? ':slug' : seg));
+  return `/${[locale, ...rest].filter(Boolean).join('/')}`;
+}
+
+/** "Blog posts", "Product pages", "ReadNews pages": a plain name for a template group. */
+export function templateLabel(key) {
+  const word = key.split('/').filter((x) => x && x !== ':slug' && !LOCALE.test(x))[0];
+  if (!word) return 'Pages';
+  let raw;
+  try {
+    raw = decodeURIComponent(word);
+  } catch {
+    raw = word;
+  }
+  const file = /\.\w+$/.test(raw); // a script name like ReadNews.aspx is not a plural
+  let w = raw.replace(/\.\w+$/, '').replace(/[-_+]+/g, ' ').trim();
+  const lower = w.toLowerCase();
+  if (/^(blog|blogs|posts?|articles?|stories|story)$/.test(lower)) return 'Blog posts';
+  if (lower === 'news') return 'News posts';
+  if (/^(api|faq|faqs|cms|rss|pdf|sdk)$/.test(lower)) return `${lower.replace(/s$/, '').toUpperCase()} pages`;
+  if (!file && w === lower) w = w.replace(/ies$/, 'y').replace(/(ch|sh|x)es$/, '$1').replace(/([^s])s$/, (m, c) => (/(us|is|ws)$/.test(w) ? m : c));
+  return `${w.charAt(0).toUpperCase()}${w.slice(1)} pages`;
 }
 
 /** True when the image's box is fixed by attributes or CSS, so it cannot shift the page. */
@@ -113,6 +217,7 @@ function readPage(url, nav, sitemapSet) {
     size: r.size || r.buf?.length || 0,
     redirects: nav.chain.length - 1,
     inSitemap: sitemapSet.has(url) || sitemapSet.has(r.url),
+    group: templateGroup(url),
     html: false,
   };
   if (r.status !== 200 || !/html/i.test(r.headers['content-type'] || '')) return { page, doc: null };
@@ -156,7 +261,7 @@ export function crawl(ctx) {
 async function doCrawl(ctx) {
   const { client, origin } = ctx;
   const limit = Math.max(1, ctx.opts.pages ?? 25);
-  const out = { pages: [], links: new Map(), sitemapUrls: [], skipped: { robots: 0, unsafe: 0, limit: 0, variants: 0 }, limit, fromBrowser: 0 };
+  const out = { pages: [], links: new Map(), sitemapUrls: [], skipped: { robots: 0, unsafe: 0, limit: 0, variants: 0, template: 0 }, limit, fromBrowser: 0, groups: [] };
 
   // robots.txt rules and sitemap addresses
   const rb = await client.request(`${origin}/robots.txt`, { maxBytes: 100000 });
@@ -164,7 +269,7 @@ async function doCrawl(ctx) {
   const rules = robotsOk ? robotsRules(rb.text) : [];
   const allowed = (u) => {
     const x = new URL(u);
-    return !rules.some((re) => re.test(x.pathname + x.search));
+    return robotsAllowed(rules, x.pathname + x.search);
   };
   const smStarts = robotsOk ? [...rb.text.matchAll(/^\s*sitemap\s*:\s*(\S+)/gim)].map((m) => m[1]) : [];
   if (!smStarts.length) {
@@ -196,6 +301,9 @@ async function doCrawl(ctx) {
   const queue = [];
   // The same page with different query values (?RetURL=…, ?sort=…) is read at most twice.
   const variants = new Map();
+  // Pages built from one template (/blog/:slug) are read at most PER_TEMPLATE times, in the
+  // order they were found (links on the home page first, then the sitemap).
+  const groups = new Map();
   const consider = (u) => {
     let n;
     try {
@@ -224,6 +332,15 @@ async function doCrawl(ctx) {
       out.skipped.robots++;
       return;
     }
+    const key = templateGroup(n);
+    if (!groups.has(key)) groups.set(key, { key, found: 0, queued: 0 });
+    const g = groups.get(key);
+    g.found++;
+    if (g.queued >= PER_TEMPLATE) {
+      out.skipped.template++;
+      return;
+    }
+    g.queued++;
     queue.push(n);
   };
   const noteLinks = (page, doc) => {
@@ -248,6 +365,7 @@ async function doCrawl(ctx) {
   // The home page was already loaded
   const home = readPage(normalize(ctx.page.url), { final: ctx.page, chain: ctx.chain }, sitemapSet);
   seen.add(home.page.url);
+  groups.set(home.page.group, { key: home.page.group, found: 1, queued: 1 });
   out.pages.push(home.page);
   if (home.doc) noteLinks(home.page, home.doc);
   for (const u of out.sitemapUrls) consider(u);
@@ -282,6 +400,12 @@ async function doCrawl(ctx) {
     });
   }
   out.skipped.limit = queue.length;
+  out.groups = [...groups.values()].map((g) => ({
+    key: g.key,
+    label: templateLabel(g.key),
+    found: g.found,
+    checked: out.pages.filter((p) => p.group === g.key).length,
+  }));
 
   // Where does every link go?
   const crawled = new Map();
