@@ -37,6 +37,13 @@ export const DEFAULT_LOGIN =
   /^\/(?:(?:api|rest)\/(?:v\d+\/)?)?(?:(?:auth|account|accounts|user|users|admin|administrator|member|members|customer|session|sessions|identity)\/){0,2}(?:login|log-in|log_in|signin|sign-in|sign_in|logon|authenticate)(?:\.(?:php|aspx?|jsp|do|action|html?|cfm|cgi))?\/?$/i;
 const FIXED_LOGINS = ['/wp-login.php', '/admin', '/admin/', '/administrator', '/administrator/', '/user/login', '/users/sign_in'];
 export const isDefaultLogin = (path) => DEFAULT_LOGIN.test(path) || FIXED_LOGINS.includes(path.toLowerCase());
+/** An admin (not a customer) login: these fail, a normal login page is only info. */
+export function isAdminLogin(path, cms = null) {
+  const p = path.toLowerCase().replace(/\/+$/, '');
+  if (p === '/wp-login.php') return true;
+  if (p === '/user/login') return cms === 'Drupal'; // Drupal's admin login; elsewhere a normal user login
+  return /(?:^|\/)(?:admin|administrator|wp-admin)(?:\/|\.|$)/.test(p);
+}
 // Login pages we open with GET and look for a password field.
 const LOGIN_PROBES = ['/login', '/signin', '/admin', '/administrator/', '/wp-login.php', '/user/login', '/admin/login', '/users/sign_in', '/account/login', '/login.php'];
 const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
@@ -224,18 +231,25 @@ export async function run(ctx, add) {
       note(m[1], `in the code: ${where}`);
     }
   }
+  // A normal login page is fine (info). Only admin logins at their usual address fail:
+  // /admin, /administrator, /wp-admin, /wp-login.php, Drupal's /user/login, /api/auth/admin/login…
   const found = [...logins.entries()];
+  const admin = found.filter(([p]) => isAdminLogin(p, ctx.site?.cms));
+  const normal = found.filter((f) => !admin.includes(f));
+  const list = (l) => l.slice(0, 3).map(([p]) => p).join(', ');
   add({
     id: 'doors.default-login',
-    title: 'Login at a default address',
+    title: admin.length ? 'Admin login at a default address' : 'Login pages',
     level: 'low',
-    status: found.length ? 'fail' : 'pass',
-    summary: found.length
-      ? `Bots try these login addresses first: ${found.slice(0, 3).map(([p]) => p).join(', ')}`
-      : `No login found at the usual addresses (tried ${plural(loginUrls.length, 'address', 'addresses')}, the API docs and the code)`,
-    evidence: found.slice(0, 6).map(([p, how]) => `${origin}${p} (${how})`),
-    why: 'Password-guessing bots and credential-stuffing tools go straight to well-known login addresses such as /login, /wp-login.php and /api/auth/login.',
-    fix: 'Limit login attempts (a rate limit plus a short lockout), turn on 2FA, and never keep default or test accounts. For admin logins, also allow them only from your own IP address or VPN, or move them to a less obvious address.',
+    status: admin.length ? 'fail' : found.length ? 'info' : 'pass',
+    summary: admin.length
+      ? `Bots try these admin login addresses first: ${list(admin)}`
+      : found.length
+        ? `Login found at ${list(normal)}. That is normal: make sure it has a rate limit, a short lockout and 2FA.`
+        : `No admin login found at the usual addresses (tried ${plural(loginUrls.length, 'address', 'addresses')}, the API docs and the code)`,
+    evidence: [...admin.map(([p, how]) => `${origin}${p} (admin, ${how})`), ...normal.map(([p, how]) => `${origin}${p} (${how})`)].slice(0, 6),
+    why: 'Password-guessing bots and credential-stuffing tools go straight to well-known admin addresses such as /wp-login.php, /admin and /api/auth/admin/login. One weak admin password gives away the whole site.',
+    fix: 'Allow admin logins only from your own IP address or VPN (or move them to a less obvious address), limit login attempts (a rate limit plus a short lockout), turn on 2FA, and never keep default or test accounts.',
     learn: `${NOTES}/pages/web/brute-force-login.html`,
   });
 }

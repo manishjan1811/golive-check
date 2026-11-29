@@ -94,8 +94,10 @@ test('the bad demo fails all four, with evidence', () => {
   const login = get(badReport, 'doors.default-login');
   assert.equal(login.status, 'fail');
   assert.equal(login.level, 'low');
-  assert.ok(login.evidence.some((e) => e.endsWith('/login (login form)')));
-  assert.ok(login.evidence.some((e) => e.endsWith('/api/auth/login (in the code: /assets/chunk-lazy.js)')));
+  assert.equal(login.title, 'Admin login at a default address');
+  assert.equal(login.evidence[0], `${bad.url}/admin/login (admin, login form, opened from /admin)`);
+  assert.ok(login.evidence.includes(`${bad.url}/login (login form)`), 'a normal login is listed, but is not why it fails');
+  assert.ok(login.evidence.includes(`${bad.url}/api/auth/login (in the code: /assets/chunk-lazy.js)`));
 
   const listing = get(badReport, 'files.listing');
   assert.equal(listing.status, 'fail');
@@ -129,7 +131,7 @@ function server(handler) {
   });
 }
 
-test('a Broken Crystals-like single-page app: all four are caught with GET only', async () => {
+test('a Broken Crystals-like single-page app: login, listing and database are caught with GET only', async () => {
   const methods = new Set();
   const spa = '<!doctype html><html lang="en"><head><title>Crystals</title><script id="config" type="application/json" src="/api/config"></script><link href="/vendor/slick/slick.css" rel="stylesheet"><script type="module" src="/assets/index-demo.js"></script></head><body><div id="root"></div></body></html>';
   const s = await server((req, res) => {
@@ -141,7 +143,7 @@ test('a Broken Crystals-like single-page app: all four are caught with GET only'
     };
     if (path === '/api/config') return send(200, 'application/json', JSON.stringify({ sql: j('postgres://bc', ':', 'bc', '@postgres:5432/bc'), awsBucket: 'https://bucket.example' }));
     if (path === '/assets/index-demo.js') return send(200, 'application/javascript', 'const Auth="/api/auth";const login=(d)=>fetch(`${Auth}/login`,{method:"post",body:d});');
-    if (path === '/swagger-json') return send(200, 'application/json', JSON.stringify({ openapi: '3.0.0', paths: { '/api/auth/login': { post: {} }, '/api/products': { get: {} } } }));
+    if (path === '/swagger-json') return send(200, 'application/json', JSON.stringify({ openapi: '3.0.0', paths: { '/api/auth/admin/login': { post: {} }, '/api/auth/login': { post: {} }, '/api/products': { get: {} } } }));
     if (path === '/vendor/') return send(200, 'text/html', '<head><title>Index of /vendor/</title></head><body><h1>Index of /vendor/</h1><a href="/">../</a><a href="/vendor/slick">slick</a><a href="/vendor/wow">wow</a></body>');
     if (path === '/nginx.conf') return send(200, 'text/plain', 'server {\n  root /var/www/html;\n  location /api { proxy_pass http://nodejs:3000; }\n}\n');
     if (path.startsWith('/api/')) return send(404, 'application/json', '{"success":false,"error":{"kind":"user_input","message":"Not Found"}}');
@@ -151,11 +153,13 @@ test('a Broken Crystals-like single-page app: all four are caught with GET only'
     const r = await scan(s.url, { timeout: 5, pages: 2 });
     const f = (id) => r.results.find((x) => x.id === id);
     assert.equal(f('doors.default-login').status, 'fail');
+    assert.ok(f('doors.default-login').evidence.some((e) => e.endsWith('/api/auth/admin/login (admin, POST in the public API docs /swagger-json)')));
     assert.ok(f('doors.default-login').evidence.some((e) => e.endsWith('/api/auth/login (POST in the public API docs /swagger-json)')));
     assert.equal(f('files.listing').status, 'fail');
     assert.ok(f('files.listing').evidence.some((e) => e.endsWith('/vendor/ (2 entries: slick, wow)')));
-    assert.equal(f('files.paths').status, 'fail');
-    assert.ok(f('files.paths').evidence.includes('/nginx.conf: /var/www/html'));
+    // Paths inside a leaked config file are part of that finding, not a separate "disclosure".
+    assert.equal(f('files.nginx-conf').status, 'fail');
+    assert.equal(f('files.paths').status, 'pass');
     assert.equal(f('api.database').status, 'fail');
     assert.equal(f('api.database').level, 'high', 'the host "postgres" is an internal name');
     assert.ok(f('api.database').evidence.includes('postgres://bc:****@postgres:5432/bc in /api/config (host "postgres" is an internal name)'));
@@ -204,7 +208,8 @@ test('a login linked from the home page is found, and a logout link is never ope
   try {
     const r = await scan(s.url, { timeout: 5, pages: 0, only: ['doors'] });
     const login = r.results.find((x) => x.id === 'doors.default-login');
-    assert.equal(login.status, 'fail');
+    assert.equal(login.status, 'info', 'a normal login page is fine');
+    assert.match(login.summary, /That is normal: make sure it has a rate limit/);
     assert.deepEqual(login.evidence, [`${s.url}/Account/Logon.aspx (login form, linked from the home page)`]);
     assert.ok(!asked.some((u) => /logout/i.test(u)), 'logout links are never opened');
   } finally {
@@ -358,4 +363,25 @@ test('debug signs: the detailed ASP.NET page counts, its safe "remote users cann
   assert.equal(sign("<p>You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1</p>"), 'a MySQL error message');
   assert.equal(sign('ORA-00933: SQL command not properly ended'), 'an Oracle database error message');
   assert.equal(sign('<p>Our database runs on Oracle and MySQL.</p>'), null);
+});
+
+test('server paths inside a leaked file are not counted twice; in an API answer they are', async () => {
+  const s = await server((req, res) => {
+    const path = new URL(req.url, 'http://x').pathname;
+    const send = (status, type, body) => {
+      res.writeHead(status, { 'content-type': type });
+      res.end(body);
+    };
+    if (path === '/') return send(200, 'text/html', '<!doctype html><html lang="en"><head><title>App</title></head><body><h1>App</h1><script>fetch("/api/report")</script></body></html>');
+    if (path === '/nginx.conf') return send(200, 'text/plain', 'server {\n  root /var/www/html;\n  location / { try_files $uri =404; }\n}\n');
+    if (path === '/api/report') return send(200, 'application/json', JSON.stringify({ ok: false, error: 'cannot render', location: '/usr/src/app/dist/report.controller.js' }));
+    return send(404, 'text/html', '<h1>Not found</h1>');
+  });
+  try {
+    const r = await scan(s.url, { timeout: 5, pages: 0, only: ['files', 'api'] });
+    assert.equal(r.results.find((x) => x.id === 'files.nginx-conf').status, 'fail');
+    assert.deepEqual(r.results.find((x) => x.id === 'files.paths').evidence, ['/api/report: /usr/src/app/dist/report.controller.js'], 'a 200 error answer from an API counts');
+  } finally {
+    await s.close();
+  }
 });

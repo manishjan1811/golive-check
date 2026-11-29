@@ -217,7 +217,6 @@ export function findServerPaths(text, { html = false, strict = false, skip = '' 
   return out;
 }
 
-const binary = (r) => r.buf.subarray(0, 512).includes(0);
 
 export async function run(ctx, add) {
   const { client, origin } = ctx;
@@ -261,7 +260,7 @@ export async function run(ctx, add) {
   const list = folderCandidates(ctx, files.map((f) => f.url));
   await pool(list, 4, (d) => client.request(origin + d, { maxBytes: 20000 }));
   ctx.found.folders = list.length;
-  ctx.found.leaked = open.map(([p, r]) => ({ url: r.url, path: p[0], text: binary(r) ? '' : r.text }));
+  ctx.found.leaked = open.map(([, r]) => r.url);
 }
 
 const sameHost = (ctx, url) => {
@@ -314,21 +313,25 @@ export async function finish(ctx, add) {
     fix: 'Turn off directory listing: nginx autoindex off;  Apache Options -Indexes  IIS: turn off Directory Browsing  Node (serve-static / fastify-static): do not enable the list option.  Storage buckets: remove public "List" access.',
   });
 
-  // Full server paths: the home page, leaked files, and every error answer any check got
+  // Full server paths: in pages, JSON answers and error answers that any check got.
+  // Files that are already reported as leaked (nginx.conf, .env…) are left out: paths inside
+  // a config file are expected, not a "disclosure". Note for Broken Crystals: its real case
+  // (a file path in a 500 error) needs a malformed x-product-name header, which GoLive Check
+  // will not send, so this check passes there.
+  const leakedUrls = new Set(ctx.found.leaked || []);
   const leaks = [];
   const done = new Set();
   let checked = 0;
   const look = (url, status, text, opts) => {
-    if (!text || done.has(url)) return;
+    if (!text || done.has(url) || leakedUrls.has(url) || !sameHost(ctx, url)) return;
     done.add(url);
     checked++;
     const paths = findServerPaths(text, { ...opts, skip: pathOf(url) });
     if (paths.length) leaks.push(`${shortPath(url)}${status >= 400 ? ` (error ${status})` : ''}: ${paths.slice(0, 3).join(', ')}`);
   };
   look(ctx.page.url, ctx.page.status, ctx.page.text, { html: true });
-  for (const f of ctx.found.leaked || []) look(f.url, 200, f.text, {});
-  for (const e of seen.errors) {
-    if (!sameHost(ctx, e.url) || /javascript|css|image|font/i.test(e.type)) continue;
+  for (const e of [...seen.errors, ...(seen.pages || []), ...(seen.json || [])]) {
+    if (/javascript|css|image|font/i.test(e.type)) continue;
     const html = /html/i.test(e.type) || /^\s*</.test(e.text.slice(0, 100));
     look(e.url, e.status, e.text, html ? { html: true } : { strict: true });
   }
@@ -339,7 +342,7 @@ export async function finish(ctx, add) {
     status: leaks.length ? 'fail' : 'pass',
     summary: leaks.length
       ? `Full paths on your server's disk are visible in ${plural(leaks.length, 'answer')}`
-      : `No full server paths in the home page, leaked files or ${plural(Math.max(0, checked - 1), 'error answer')}`,
+      : `No full server paths in ${plural(checked, 'page, API or error answer', 'pages, API and error answers')}`,
     evidence: leaks.slice(0, 5),
     why: 'A full path such as /var/www/html/ shows where your code lives, user names and the folder layout. Attackers use it to aim file-reading and upload attacks.',
     fix: 'Show a plain error message in production (PHP: display_errors = Off; ASP.NET: customErrors mode="On"; Node: NODE_ENV=production and no file names in error answers), and remove leaked config and log files.',

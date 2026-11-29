@@ -126,16 +126,28 @@ export async function scan(input, opts = {}) {
   const o = { timeout: 15, maxRequests: 800, maxJs: 40, pages: 25, deep: false, psi: false, only: null, onGroup: null, ...opts };
   const startedAt = new Date();
   const client = createClient({ timeout: o.timeout * 1000, maxRequests: o.maxRequests });
-  // Answers worth a second look after all checks ran: error pages (for debug details and
-  // server paths), folder listings met anywhere (crawled pages too), and password prompts.
-  const seen = { errors: [], listings: [], auth: [] };
+  // Answers worth a second look after all checks ran: error pages, pages and JSON answers
+  // (for debug details and server paths), folder listings met anywhere (crawled pages too),
+  // and password prompts.
+  const seen = { errors: [], pages: [], json: [], listings: [], auth: [] };
+  const pageTexts = new Set(); // a catch-all site answers most probes with the same page
   client.watch((r, method) => {
     const auth = r.headers['www-authenticate'];
     if (auth && seen.auth.length < 50) seen.auth.push({ url: r.url, status: r.status, auth });
     if (method === 'HEAD' || !r.text || r.buf.subarray(0, 512).includes(0)) return;
     const type = r.headers['content-type'] || '';
-    if (r.status >= 400 && seen.errors.length < 400) seen.errors.push({ url: r.url, status: r.status, type, text: r.text.slice(0, 20000) });
-    else if (r.status === 200 && seen.listings.length < 50 && isListing(r.text.slice(0, 20000), type)) seen.listings.push({ url: r.url, text: r.text.slice(0, 20000) });
+    const text = r.text.slice(0, 20000);
+    if (r.status >= 400) {
+      if (seen.errors.length < 400) seen.errors.push({ url: r.url, status: r.status, type, text });
+      return;
+    }
+    if (r.status !== 200) return;
+    if (seen.listings.length < 50 && isListing(text, type)) seen.listings.push({ url: r.url, text });
+    if (/json/i.test(type) && seen.json.length < 100) seen.json.push({ url: r.url, status: 200, type, text });
+    else if (/html/i.test(type) && seen.pages.length < 60 && !pageTexts.has(text)) {
+      pageTexts.add(text);
+      seen.pages.push({ url: r.url, status: 200, type, text });
+    }
   });
   const target = normalizeTarget(input);
   const pageOpts = { headers: { accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' }, maxBytes: 3_000_000 };

@@ -69,8 +69,13 @@ function badSite(req, res, host) {
       // Database settings in a public file (the "Open database" check).
       return send(200, 'application/json', JSON.stringify({ production: { username: 'shop_admin', password: FAKE.dbPass, database: 'shop_prod', host: 'mysql.shop-demo.example', dialect: 'mysql' } }));
     case '/login':
-      // A login form at the address every bot tries first.
+      // A normal customer login (only "info").
       return send(200, 'text/html; charset=utf-8', '<!doctype html><html lang="en"><head><title>Log in</title></head><body><form method="post" action="/login"><input name="email"><input type="password" name="password"><button>Log in</button></form></body></html>');
+    case '/admin':
+      return send(302, 'text/html', '', { location: '/admin/login' });
+    case '/admin/login':
+      // An admin login at the address every bot tries first.
+      return send(200, 'text/html; charset=utf-8', '<!doctype html><html lang="en"><head><title>Admin</title></head><body><form method="post"><input name="user"><input type="password" name="pass"><button>Sign in</button></form></body></html>');
     case '/static/vendor/':
       // Folder listing in a parent folder of a file the home page loads.
       return send(200, 'text/html', '<html><head><title>Index of /static/vendor/</title></head><body><h1>Index of /static/vendor/</h1><a href="/static/">../</a><a href="/static/vendor/slick/">slick/</a><a href="/static/vendor/old-backup.zip">old-backup.zip</a></body></html>');
