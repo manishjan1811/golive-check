@@ -1,6 +1,7 @@
-// Admin panels, API maps and debug consoles that should not be open to the internet.
-import { pool, plural } from '../util.js';
+// Admin panels, API maps, debug consoles and login pages at addresses every bot tries.
+import { NOTES, pool, plural, resolveUrl } from '../util.js';
 import { collect } from './code.js';
+import { UNSAFE } from '../crawl.js';
 
 export const group = { id: 'doors', name: 'Admin & API doors' };
 
@@ -21,9 +22,31 @@ export const DOORS = [
   ['/trace.axd', 'ASP.NET trace', 'high', (r) => /Application Trace/i.test(r.text), 'It shows recent requests with cookies and form data.', 'Set <trace enabled="false"/> in web.config.'],
 ];
 
-const API_DOCS = ['/swagger-ui/', '/swagger-ui.html', '/swagger/index.html', '/api-docs', '/v2/api-docs', '/v3/api-docs', '/swagger.json', '/openapi.json', '/api/swagger.json', '/docs', '/redoc'];
+// '/swagger-json' and '/api-json' are where NestJS serves its OpenAPI file by default.
+const API_DOCS = ['/swagger-ui/', '/swagger-ui.html', '/swagger/index.html', '/api-docs', '/v2/api-docs', '/v3/api-docs', '/swagger.json', '/openapi.json', '/api/swagger.json', '/swagger-json', '/api-json', '/docs', '/redoc'];
 const API_DOC_SIGN = (r) => (json(r) && /"(swagger|openapi)"\s*:/.test(r.text)) || /swagger-ui|<redoc|redoc\.standalone/i.test(r.text);
-const ADMIN_LOGINS = ['/admin', '/administrator/', '/wp-login.php', '/user/login'];
+
+// ---------- Login pages at default addresses ----------
+// Addresses that password-guessing bots try first: /login, /wp-login.php, /api/auth/login…
+export const DEFAULT_LOGIN =
+  /^\/(?:(?:api|rest)\/(?:v\d+\/)?)?(?:(?:auth|account|accounts|user|users|admin|administrator|member|members|customer|session|sessions|identity)\/){0,2}(?:login|log-in|log_in|signin|sign-in|sign_in|logon|authenticate)(?:\.(?:php|aspx?|jsp|do|action|html?|cfm|cgi))?\/?$/i;
+const FIXED_LOGINS = ['/wp-login.php', '/admin', '/admin/', '/administrator', '/administrator/', '/user/login', '/users/sign_in'];
+export const isDefaultLogin = (path) => DEFAULT_LOGIN.test(path) || FIXED_LOGINS.includes(path.toLowerCase());
+// Login pages we open with GET and look for a password field.
+const LOGIN_PROBES = ['/login', '/signin', '/admin', '/administrator/', '/wp-login.php', '/user/login', '/admin/login', '/users/sign_in', '/account/login', '/login.php'];
+const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
+// Login API addresses written in the site's own code. Only endpoint-style paths, never a bare "/login".
+const LOGIN_IN_CODE = /["'`](\/(?:(?:api|rest)\/(?:v\d+\/)?)?(?:(?:auth|account|accounts|user|users|session|sessions|identity)\/){1,2}(?:login|signin|sign-in|sign_in|authenticate)|\/(?:api|rest)\/(?:v\d+\/)?(?:login|signin|sign-in|sign_in|authenticate))["'`?]/gi;
+
+/** Login operations listed in an OpenAPI / Swagger file (works on a cut-off file too). */
+export function loginsInApiDocs(text) {
+  const out = [];
+  for (const m of String(text).matchAll(/"(\/[^"\s]{1,120})"\s*:\s*\{\s*"(get|post|put|patch)"/gi)) {
+    const path = m[1].replace(/\/+$/, '') || '/';
+    if (isDefaultLogin(path) && !out.some((o) => o.path === path)) out.push({ path, method: m[2].toUpperCase() });
+  }
+  return out;
+}
 
 export async function run(ctx, add) {
   const { client, origin } = ctx;
@@ -35,9 +58,17 @@ export async function run(ctx, add) {
   const paths = new Set(['/graphql', '/api/graphql']);
   for (const f of files) for (const m of f.text.matchAll(/["'`](\/[\w/-]{0,40}graphql)["'`]/g)) paths.add(m[1]);
   const gql = [...paths].slice(0, 5);
+  // Login links on the home page at a default address (./Login.asp, /signin…), plus the usual guesses.
+  const loginUrls = LOGIN_PROBES.map((p) => origin + p);
+  for (const a of ctx.doc.tags) {
+    if (a.name !== 'a' || !a.attrs.href || loginUrls.length >= LOGIN_PROBES.length + 3) continue;
+    const u = resolveUrl(a.attrs.href, ctx.page.url);
+    if (!u || UNSAFE.test(u) || new URL(u).origin !== origin || !isDefaultLogin(new URL(u).pathname)) continue; // never a logout link
+    if (!loginUrls.some((x) => new URL(x).pathname.toLowerCase() === new URL(u).pathname.toLowerCase())) loginUrls.push(u);
+  }
   const [res, docs, gr, lr] = await Promise.all([
     pool(DOORS, 6, ([path]) => get(path, path.includes('heapdump') ? { maxBytes: 64 } : {})),
-    pool(API_DOCS, 6, (p) => get(p)),
+    pool(API_DOCS, 6, (p) => get(p, { maxBytes: 3_000_000 })),
     pool(gql, 3, (p) =>
       get(p, {
         method: 'POST',
@@ -46,7 +77,7 @@ export async function run(ctx, add) {
         maxBytes: 20000,
       }),
     ),
-    pool(ADMIN_LOGINS, 4, (p) => client.follow(origin + p, { maxBytes: 65536 })),
+    pool(loginUrls, 4, (u) => client.follow(u, { maxBytes: 200_000 })),
   ]);
 
   const open = DOORS.map((d, i) => [d, res[i]]).filter(([d, r]) => (r.status === 200 || r.status === 206) && d[3](r));
@@ -90,17 +121,55 @@ export async function run(ctx, add) {
     fix: 'Turn off introspection in production (for Apollo Server: introspection: false).',
   });
 
-  // 4. Admin login pages (normal, but worth protecting)
-  const logins = ADMIN_LOGINS.filter((p, i) => {
+  // 4. Login pages at default addresses
+  const logins = new Map(); // path -> how we found it
+  const note = (path, how) => {
+    if (!logins.has(path)) logins.set(path, how);
+  };
+  // A site that shows a login form on every unknown address tells us nothing.
+  const loginEverywhere = ctx.notFound?.status === 200 && PASSWORD_FIELD.test(ctx.notFound.text);
+  loginUrls.forEach((asked, i) => {
+    const p = new URL(asked).pathname;
     const r = lr[i].final;
-    return r.status === 200 && /type=["']?password/i.test(r.text) && new URL(r.url).origin === origin;
+    if (loginEverywhere || r.status !== 200 || !PASSWORD_FIELD.test(r.text)) return;
+    let u;
+    try {
+      u = new URL(r.url);
+    } catch {
+      return;
+    }
+    if (u.origin !== origin) return; // sent to another site (single sign-on), not a login here
+    const path = u.pathname;
+    if (!isDefaultLogin(path) && !isDefaultLogin(p)) return;
+    note(path, path === p || path === p.replace(/\/$/, '') ? `login form${i >= LOGIN_PROBES.length ? ', linked from the home page' : ''}` : `login form, opened from ${p}`);
   });
-  if (logins.length) {
-    add({
-      id: 'doors.logins',
-      title: 'Admin login pages',
-      status: 'info',
-      summary: `Public login: ${logins.join(', ')}. Use long unique passwords, turn on 2FA, and limit login attempts.`,
-    });
+  for (const d of openDocs) {
+    const i = API_DOCS.indexOf(d);
+    for (const l of loginsInApiDocs(docs[i].text)) note(l.path, `${l.method} in the public API docs ${d}`);
   }
+  for (const f of [{ url: ctx.page.url, text: ctx.page.text }, ...files]) {
+    for (const m of f.text.matchAll(LOGIN_IN_CODE)) {
+      let where = 'the HTML page';
+      try {
+        if (f.url !== ctx.page.url) where = new URL(f.url).pathname;
+      } catch {
+        /* keep the default */
+      }
+      note(m[1], `in the code: ${where}`);
+    }
+  }
+  const found = [...logins.entries()];
+  add({
+    id: 'doors.default-login',
+    title: 'Login at a default address',
+    level: 'low',
+    status: found.length ? 'fail' : 'pass',
+    summary: found.length
+      ? `Bots try these login addresses first: ${found.slice(0, 3).map(([p]) => p).join(', ')}`
+      : `No login found at the usual addresses (tried ${plural(loginUrls.length, 'address', 'addresses')}, the API docs and the code)`,
+    evidence: found.slice(0, 6).map(([p, how]) => `${origin}${p} (${how})`),
+    why: 'Password-guessing bots and credential-stuffing tools go straight to well-known login addresses such as /login, /wp-login.php and /api/auth/login.',
+    fix: 'Limit login attempts (a rate limit plus a short lockout), turn on 2FA, and never keep default or test accounts. For admin logins, also allow them only from your own IP address or VPN, or move them to a less obvious address.',
+    learn: `${NOTES}/pages/web/brute-force-login.html`,
+  });
 }

@@ -60,12 +60,12 @@ const get = (id) => report.results.find((r) => r.id === id);
 test('API endpoints: secrets, personal data, MCP and CORS', () => {
   assert.equal(get('api.secrets').status, 'fail');
   assert.equal(get('api.secrets').level, 'critical');
-  assert.ok(get('api.secrets').evidence.some((e) => e.startsWith('/api/config: Database password')));
+  assert.ok(get('api.database').evidence.some((e) => e.startsWith('postgres://shop:****@db.internal:5432/shop in /api/config')), 'database settings are reported by the Open database check');
   assert.ok(get('api.secrets').evidence.some((e) => e.startsWith('/api/secrets: PayPal / Braintree access token')), '/api/secrets is found next to /api/config');
   assert.equal(get('api.personal-data').status, 'fail');
   assert.equal(get('api.mcp').status, 'fail');
   assert.equal(get('api.cors').status, 'fail');
-  assert.match(get('api.found').summary, /1 not called because its name suggests it changes data/);
+  assert.match(get('api.found').summary, /2 not called because their names suggest they change data/); // /api/orders/cancel and /api/auth/login
   const all = JSON.stringify(report);
   assert.ok(!all.includes(FAKE.dbUrl) && !all.includes(FAKE.braintree), 'secrets stay masked');
 });

@@ -166,6 +166,7 @@ export async function scan(input, opts = {}) {
       jsBytes: 0,
       supabase: { urls: new Set(), keys: new Map(), tables: new Set(), buckets: new Set(), rpcs: new Set() },
       firebase: { used: false, dbs: new Set(), buckets: new Set() },
+      dbUrls: new Map(),
     },
     missingHeaders: [],
     csp: null,

@@ -1,6 +1,6 @@
 {
   "name": "golive-check",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Check a website before it goes live: security, leaked keys, email, WordPress, shop payments, broken links, speed, accessibility, privacy (India DPDP) and RTL, with a real-browser mode and white-label reports. One command, zero dependencies.",
   "type": "module",
   "bin": {

@@ -291,7 +291,15 @@ export async function run(ctx, add) {
     }
   }
   const byRule = new Map();
+  // Database addresses with a password are reported once, by the "Open database" check (API group).
+  const dbElsewhere = !ctx.opts.only || ctx.opts.only.includes('api');
+  const dbUrls = (ctx.found.dbUrls ||= new Map());
   for (const h of hits.values()) {
+    if (h.rule.id === 'database-url' && dbElsewhere) {
+      if (!dbUrls.has(h.value)) dbUrls.set(h.value, new Set());
+      for (const w of h.where) dbUrls.get(h.value).add(w);
+      continue;
+    }
     if (!byRule.has(h.rule.id)) byRule.set(h.rule.id, []);
     byRule.get(h.rule.id).push(h);
   }
@@ -319,6 +327,7 @@ export async function run(ctx, add) {
       status: 'pass',
       summary: `Checked the HTML and ${plural(files.length, 'JavaScript file')} (${formatBytes(bytes)})${maps.length ? ` plus ${plural(maps.length, 'source map')}` : ''}`,
       evidence: [
+        ...(dbUrls.size ? ['A database address with a password was found: see "Open database" in API endpoints'] : []),
         ...(thirdParty ? [`${plural(thirdParty, 'script')} from other companies were not checked`] : []),
         ...(skipped ? [`${plural(skipped, 'more file')} not checked (limit ${ctx.opts.maxJs}: raise it with --max-js)`] : []),
       ],

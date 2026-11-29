@@ -21,6 +21,7 @@ export const FAKE = {
   stripe: ['sk', 'live', 'DEMO0000000000000000000000'].join('_'),
   razorpayTest: ['rzp', 'test', 'DEMO0000000000'].join('_'),
   dbUrl: ['postgres://shop', ':', 'Demo-Pass-123', '@db.internal:5432/shop'].join(''),
+  dbPass: ['Demo', 'Prod', 'Pass', '456'].join('-'),
   braintree: ['access_token', '$production$', 'demo00demo00demo', '$', '0123456789abcdef0123456789abcdef'].join(''),
 };
 
@@ -54,7 +55,19 @@ function badSite(req, res, host) {
     case '/assets/vendor-demo.js':
       return send(200, 'application/javascript', 'export function createClient(u,k){return{from(){return{select(){}}},storage:{from(){return{list(){}}}}}}');
     case '/assets/chunk-lazy.js':
-      return send(200, 'application/javascript', 'export const cfg={name:"VITE_SUPABASE_SERVICE_ROLE_KEY",api:"http://localhost:8000/api"};fetch("/api/config");fetch("/api/users");fetch("/api/orders/cancel");');
+      return send(200, 'application/javascript', 'export const cfg={name:"VITE_SUPABASE_SERVICE_ROLE_KEY",api:"http://localhost:8000/api"};fetch("/api/config");fetch("/api/users");fetch("/api/orders/cancel");export const logIn=(b)=>fetch("/api/auth/login",{method:"POST",body:b});');
+    case '/config.json':
+      // Database settings in a public file (the "Open database" check).
+      return send(200, 'application/json', JSON.stringify({ production: { username: 'shop_admin', password: FAKE.dbPass, database: 'shop_prod', host: 'mysql.shop-demo.example', dialect: 'mysql' } }));
+    case '/login':
+      // A login form at the address every bot tries first.
+      return send(200, 'text/html; charset=utf-8', '<!doctype html><html lang="en"><head><title>Log in</title></head><body><form method="post" action="/login"><input name="email"><input type="password" name="password"><button>Log in</button></form></body></html>');
+    case '/static/vendor/':
+      // Folder listing in a parent folder of a file the home page loads.
+      return send(200, 'text/html', '<html><head><title>Index of /static/vendor/</title></head><body><h1>Index of /static/vendor/</h1><a href="/static/">../</a><a href="/static/vendor/slick/">slick/</a><a href="/static/vendor/old-backup.zip">old-backup.zip</a></body></html>');
+    case '/info.php':
+      // A leftover file that crashes and shows where the code lives on the disk.
+      return send(500, 'text/html', '<br />\n<b>Fatal error</b>:  Uncaught Error: Call to undefined function mysql_connect() in /var/www/shop/info.php:3\nStack trace:\n#0 {main}\n  thrown in <b>/var/www/shop/info.php</b> on line <b>3</b><br />');
     case '/api/config':
       return send(200, 'application/json', JSON.stringify({ db: FAKE.dbUrl, region: 'ap-south-1', features: { chat: true } }));
     case '/api/secrets':
@@ -99,6 +112,7 @@ function badSite(req, res, host) {
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-DEMO000000"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-DEMO000000');</script>
 <script type="module" src="/assets/index-demo.js"></script>
+<link rel="stylesheet" href="/static/vendor/slick/slick.css">
 <script type="application/ld+json">{ "name": "Broken JSON", }</script>
 </head>
 <body>

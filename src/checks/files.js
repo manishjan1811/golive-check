@@ -1,4 +1,10 @@
-import { NOTES, pool, plural, sameSite } from '../util.js';
+// Leaked files, folder listings and full server paths.
+//
+// Credits: the "Index of" title and the IIS "[To Parent Directory]" folder-listing
+// patterns come from OWASP ZAP's DirectoryBrowsingScanRule
+// (github.com/zaproxy/zap-extensions, Apache License 2.0).
+import { decode } from '../html.js';
+import { NOTES, pool, plural, resolveUrl, shortPath } from '../util.js';
 import { collect } from './code.js';
 
 export const group = { id: 'files', name: 'Leaked files' };
@@ -76,7 +82,97 @@ export const PROBES = [
   ['/.idea/workspace.xml', 'IDE project file', 'low', (r) => /<project version=/.test(r.text), 'It lists your file names and editor settings.', 'Deploy only the build output, not the project folder.'],
 ];
 
-const LISTING = /<title>\s*Index of \/|<h1>\s*Index of \/|Directory listing for \//i;
+// Pages that list every file in a folder.
+export const LISTING_SIGNS = [
+  /<title>\s*Index of \/[^<]*<\/title>/i, // Apache, nginx, lighttpd, Fastify and many more (ZAP)
+  /<h1>\s*Index of \/[^<]*<\/h1>/i,
+  /<pre><A\s+HREF\s*=\s*"\/[^>]*">\[To Parent Directory\]<\/A><br><br>/i, // IIS sub-folder (ZAP)
+  /&lt;dir&gt;\s*<A\s+HREF\s*=\s*"[^"]+">/i, // IIS
+  /<title>\s*Directory listing for \/[^<]*<\/title>|<h1>\s*Directory listing for \/[^<]*<\/h1>/i, // Python http.server, Tomcat
+  /<title>\s*listing directory \/[^<]*<\/title>/i, // Node serve-index
+  /<title>\s*Directory: \/[^<]*<\/title>/i, // Jetty
+];
+export const isListing = (text) => LISTING_SIGNS.some((re) => re.test(text));
+
+/** File and folder names shown on a folder-listing page. */
+export function listingEntries(text) {
+  const names = [];
+  for (const m of text.matchAll(/<a\s[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([^<]{1,100})<\/a>/gi)) {
+    const label = decode(m[2]).trim();
+    if (!label || m[1].startsWith('?') || /parent directory|^\.\.\/?$|^(name|last modified|size|description)$/i.test(label)) continue;
+    if (!names.includes(label)) names.push(label);
+  }
+  return names;
+}
+
+const API_DIR = /^\/(?:api|graphql|rest|wp-json|v\d+)(?:\/|$)/i;
+
+/**
+ * Folders worth checking for a file list: the folders (and parent folders) of the files
+ * the home page loads, shallow ones first, plus a few common upload folders.
+ */
+export function folderCandidates(ctx, fileUrls = [], max = 12) {
+  const refs = [...fileUrls];
+  for (const s of ctx.doc.scripts) if (s.attrs.src) refs.push(s.attrs.src);
+  for (const t of ctx.doc.tags) {
+    const a = t.attrs;
+    if (['img', 'source', 'video', 'audio', 'embed'].includes(t.name) && a.src) refs.push(a.src);
+    if (t.name === 'video' && a.poster) refs.push(a.poster);
+    if (t.name === 'link' && a.href && /stylesheet|icon|preload|modulepreload|manifest|prefetch/i.test(a.rel || '')) refs.push(a.href);
+  }
+  const found = [];
+  for (const ref of refs) {
+    const u = resolveUrl(ref, ctx.page.url);
+    if (!u) continue;
+    const x = new URL(u);
+    if (x.origin !== ctx.origin) continue;
+    let dir = x.pathname.slice(0, x.pathname.lastIndexOf('/') + 1);
+    while (dir.length > 1) {
+      if (!API_DIR.test(dir) && !/%|\.\./.test(dir) && !found.includes(dir)) found.push(dir);
+      dir = dir.slice(0, dir.lastIndexOf('/', dir.length - 2) + 1);
+    }
+  }
+  const depth = (d) => d.split('/').length;
+  found.sort((a, b) => depth(a) - depth(b));
+  const wp = ctx.site?.cms === 'WordPress' ? ['/wp-content/uploads/', '/wp-content/plugins/'] : [];
+  const shallow = found.filter((d) => depth(d) <= 3);
+  const deep = found.filter((d) => depth(d) > 3);
+  return [...new Set([...wp, ...shallow, '/uploads/', '/images/', ...deep])].slice(0, max);
+}
+
+// ---------- Full server paths ----------
+// Absolute paths on the server's disk, such as /var/www/html/index.php,
+// /usr/src/app/dist/app.js or C:\inetpub\wwwroot\login.aspx
+const UNIX_PATH = /(?<![\w.:/%~-])\/(?:var|usr|srv|opt|etc|root|home|Users|Library|mnt|data|app|www|tmp|private)\/[\w.@+~-]+(?:\/[\w.@+~-]+)*/g;
+const WIN_SEGMENT = String.raw`(?:Program Files(?: \(x86\))?|Documents and Settings|[\w.$~@+()-]+)`;
+const WIN_PATH = new RegExp(String.raw`(?<![A-Za-z0-9])[A-Za-z]:(?:\\{1,2}${WIN_SEGMENT}){2,}`, 'g');
+// Words that show a path sits in an error message, not in normal page text.
+const ERROR_NEAR = /\b(?:Fatal error|Parse error|Warning|Notice|Deprecated|Exception|Traceback|Stack ?trace|Call Stack|ENOENT|EACCES|EPERM|No such file or directory|failed to open stream|Permission denied|on line|line \d+|DOCUMENT_ROOT|SCRIPT_FILENAME|Physical Path|include_path|open_basedir)\b|\bat [\w.$<>[\] ]{1,80} \(/i;
+
+/**
+ * Full server paths in a response. In HTML, a path counts only when an error message is
+ * next to it (a tutorial page may mention /var/www on purpose). `skip` is the address
+ * we asked for: servers often repeat it ("Cannot GET /app/etc/env.php"), which is not a leak.
+ */
+export function findServerPaths(text, { html = false, skip = '' } = {}) {
+  let body = String(text || '');
+  // In HTML only the visible text counts: href="/app/login" is a link, not a disk path.
+  if (html) body = body.replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]*>/g, ' ');
+  else body = body.split('\n').filter((line) => !/^\s*(#|;|\/\/)/.test(line)).join('\n'); // comments in config files
+  const out = [];
+  const consider = (p, index) => {
+    const path = p.replace(/[.,;:)]+$/, '');
+    if (skip.length > 1 && (path.startsWith(skip) || skip.startsWith(path))) return;
+    if (html && !ERROR_NEAR.test(body.slice(Math.max(0, index - 300), index + path.length + 300))) return;
+    if (!out.includes(path)) out.push(path);
+  };
+  for (const m of body.matchAll(UNIX_PATH)) consider(m[0], m.index);
+  for (const m of body.matchAll(WIN_PATH)) consider(m[0].replace(/\\\\/g, '\\'), m.index);
+  return out;
+}
+
+const binary = (r) => r.buf.subarray(0, 512).includes(0);
+const isHtml = (r) => /html/i.test(r.headers['content-type'] || '') || /^\s*</.test(r.text.slice(0, 100));
 
 export async function run(ctx, add) {
   const { client, origin } = ctx;
@@ -116,27 +212,51 @@ export async function run(ctx, add) {
 
   // Folder listings
   const { files } = await collect(ctx);
-  const dirs = new Set(['/uploads/', '/images/', ...(ctx.site?.cms === 'WordPress' ? ['/wp-content/uploads/', '/wp-content/plugins/'] : [])]);
-  for (const f of files) {
-    if (!sameSite(f.url, ctx.host)) continue;
-    const p = new URL(f.url).pathname;
-    const dir = p.slice(0, p.lastIndexOf('/') + 1);
-    if (dir.length > 1) dirs.add(dir);
-  }
-  const list = [...dirs].slice(0, 8);
+  const list = folderCandidates(ctx, files.map((f) => f.url));
   const listed = [];
   const lr = await pool(list, 4, (d) => client.request(origin + d, { maxBytes: 20000 }));
   lr.forEach((r, i) => {
-    if (r.status === 200 && LISTING.test(r.text)) listed.push(origin + list[i]);
+    if (r.status !== 200 || !isListing(r.text)) return;
+    const names = listingEntries(r.text);
+    listed.push(`${origin}${list[i]}${names.length ? ` (${plural(names.length, 'entry', 'entries')}: ${names.slice(0, 4).join(', ')}${names.length > 4 ? '…' : ''})` : ''}`);
   });
   add({
     id: 'files.listing',
     title: 'Folder listings',
     level: 'medium',
     status: listed.length ? 'fail' : 'pass',
-    summary: listed.length ? 'Some folders show a list of every file inside them' : `Checked ${plural(list.length, 'folder')}: no file lists`,
-    evidence: listed,
+    summary: listed.length ? `${plural(listed.length, 'folder shows', 'folders show')} a list of every file inside` : `Checked ${plural(list.length, 'folder')}: no file lists`,
+    evidence: listed.slice(0, 6),
     why: 'A file list shows private uploads, backups and old files that were never linked.',
-    fix: 'Turn off directory listing: nginx autoindex off;  Apache Options -Indexes',
+    fix: 'Turn off directory listing: nginx autoindex off;  Apache Options -Indexes  IIS: turn off Directory Browsing  Node (serve-static / fastify-static): do not enable the list option.',
+  });
+
+  // Full server paths in error pages and leaked files
+  const sources = [
+    { r: ctx.page, html: true },
+    ...(ctx.notFound ? [{ r: ctx.notFound, skip: new URL(ctx.notFound.url).pathname }] : []),
+    ...PROBES.map((p, i) => ({ r: res[i], skip: p[0], open: open.some(([o]) => o === p) })),
+  ];
+  const leaks = [];
+  let checked = 0;
+  for (const { r, skip = '', open: isOpen, html } of sources) {
+    if (!r || !r.text || r.error || binary(r)) continue;
+    // A 200 answer that is not the file we asked for is usually the home page again.
+    if (!html && !isOpen && r.status < 400) continue;
+    checked++;
+    const paths = findServerPaths(r.text, { html: html || (!isOpen && isHtml(r)), skip });
+    if (paths.length) leaks.push(`${shortPath(r.url)}${r.status >= 400 ? ` (error ${r.status})` : ''}: ${paths.slice(0, 3).join(', ')}`);
+  }
+  add({
+    id: 'files.paths',
+    title: 'Full server paths',
+    level: 'low',
+    status: leaks.length ? 'fail' : 'pass',
+    summary: leaks.length
+      ? `Full paths on your server's disk are visible in ${plural(leaks.length, 'answer')}`
+      : `No full server paths in the home page, the error pages or other answers (checked ${checked})`,
+    evidence: leaks.slice(0, 5),
+    why: 'A full path such as /var/www/html/ shows where your code lives, user names and the folder layout. Attackers use it to aim file-reading and upload attacks.',
+    fix: 'Show a plain error message in production (PHP: display_errors = Off; ASP.NET: customErrors mode="On"; Node: NODE_ENV=production and no file names in error answers), and remove leaked config and log files.',
   });
 }
