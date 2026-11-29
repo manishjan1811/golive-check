@@ -14,6 +14,8 @@ adapted from the open-source projects below. Only patterns and ideas were used: 
   - `src/checks/security.js`: database error signatures (MySQL, Oracle, PostgreSQL, SQL Server,
     Tomcat) adapted from `application_errors.xml`, and the idea of flagging Basic / Digest password
     prompts on plain http:// from `InsecureAuthenticationScanRule` (pscanrules).
+  - `src/checks/apis.js`: the idea of looking for password hashes in answers, from the
+    `HashDisclosureScanRule` (pscanrules). The patterns follow the hash formats' own definitions.
 - Changes: rewritten as JavaScript regular expressions, some patterns narrowed to cut false alarms.
 
 ## nuclei-templates (projectdiscovery/nuclei-templates)
@@ -24,6 +26,12 @@ adapted from the open-source projects below. Only patterns and ideas were used: 
 - Used in: `src/checks/doors.js`, the product signatures in `PANELS` (setup pages and admin panels),
   adapted from `http/exposed-panels` and `http/misconfiguration/installer`. GoLive Check only reads
   these pages with GET and never tries to log in.
+
+## Ideas only (no code or patterns copied)
+
+- MDN HTTP Observatory (https://github.com/mdn/mdn-http-observatory, MPL-2.0) and webhint
+  (https://github.com/webhintio/hint, Apache-2.0): how CSP policies, Referrer-Policy, HSTS and
+  cookies are graded in `src/checks/security.js`. The code there was written from scratch.
 
 ---
 

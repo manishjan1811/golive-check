@@ -91,6 +91,10 @@ export const LIBRARIES = [
     why: 'Vue 2 reached end of life in December 2023 and gets no security fixes.' },
 ];
 
+// Script CDNs taken over to serve malware: polyfill.io in 2024, and the domains run by the
+// same group (bootcdn, bootcss, staticfile and their ad domains).
+export const HIJACKED_CDN = /(^|\.)(polyfill\.io|polyfill\.com|bootcdn\.net|bootcss\.com|staticfile\.net|staticfile\.org|unionadjs\.com|xhsbpza\.com|union\.macoms\.la|newcrbpc\.com)$/i;
+
 const STATIC_CDN = /^(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|unpkg\.com|code\.jquery\.com|ajax\.googleapis\.com|stackpath\.bootstrapcdn\.com|maxcdn\.bootstrapcdn\.com|cdn\.datatables\.net|ajax\.aspnetcdn\.com)$/i;
 
 /** Find old libraries in script addresses and file contents. Returns [{ lib, version, where }]. */
@@ -459,6 +463,7 @@ export async function run(ctx, add) {
   // Third-party scripts
   const issues = [];
   let tpLevel = 'low';
+  let hijacked = null;
   for (const sc of scriptTags) {
     let u;
     try {
@@ -466,8 +471,9 @@ export async function run(ctx, add) {
     } catch {
       continue;
     }
-    if (/(^|\.)polyfill\.io$/i.test(u.hostname)) {
-      issues.push(`${u.hostname}: this domain was taken over in 2024 and served malware to visitors`);
+    if (HIJACKED_CDN.test(u.hostname)) {
+      hijacked ||= u.hostname;
+      issues.push(`${u.hostname}: this CDN was taken over (polyfill.io group, 2024) and served malware to visitors`);
       tpLevel = 'critical';
     } else if (u.hostname === 'cdn.tailwindcss.com') {
       issues.push('cdn.tailwindcss.com: the Tailwind "Play CDN" is for testing only (slow, builds CSS in the browser)');
@@ -482,13 +488,13 @@ export async function run(ctx, add) {
     status: issues.length ? 'fail' : 'pass',
     summary: issues.length
       ? tpLevel === 'critical'
-        ? 'The page loads a script from polyfill.io, a domain known to serve malware'
+        ? `The page loads a script from ${hijacked}, a domain known to serve malware`
         : `${plural(issues.length, 'script')} from other sites ${issues.length === 1 ? 'needs' : 'need'} attention`
       : 'Scripts from public CDNs use integrity checks (or there are none)',
     evidence: issues.slice(0, 6),
     why: 'If a CDN is hacked, every site that loads from it runs the attacker\'s code. An integrity check makes the browser refuse a changed file.',
     fix: tpLevel === 'critical'
-      ? 'Remove polyfill.io now. Modern browsers do not need it; if you do, use Cloudflare\'s or Fastly\'s copy.'
+      ? 'Remove these scripts now. Host the files yourself, or load them from cdnjs or jsDelivr with an integrity check. Modern browsers do not need polyfill.io; if you do, use Cloudflare\'s or Fastly\'s copy.'
       : 'Add integrity="sha384-…" and crossorigin="anonymous" to scripts from public CDNs (cdnjs and jsDelivr show the value), or host the file yourself.',
   });
 

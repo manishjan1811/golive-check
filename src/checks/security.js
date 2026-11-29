@@ -3,23 +3,109 @@
 // The database error signatures marked "ZAP" below are adapted from OWASP ZAP's
 // application_errors.xml and InsecureAuthenticationScanRule (github.com/zaproxy/zap-extensions),
 // Copyright The ZAP Development Team, Apache License 2.0. See THIRD_PARTY_NOTICES.md.
+// The CSP, Referrer-Policy, HSTS and cookie rules follow the logic of MDN HTTP Observatory and
+// webhint (ideas only, written from scratch here).
 import { meta } from '../html.js';
-import { NOTES, plural, shortPath } from '../util.js';
+import { NOTES, mask, plural, shortPath } from '../util.js';
+import { findSecrets } from './code.js';
 
 export const group = { id: 'security', name: 'Security settings' };
 
 const HEADERS_LEARN = `${NOTES}/header-analyzer.html`;
 const SEE_FIX = 'Add the header. The copy-paste header fix in the HTML report has it ready for your host.';
 
-export function parseCsp(value) {
-  const out = {};
-  for (const part of String(value).split(';')) {
-    const tokens = part.trim().split(/\s+/).filter(Boolean);
-    if (!tokens.length) continue;
-    const name = tokens.shift().toLowerCase();
-    if (!(name in out)) out[name] = tokens.map((t) => t.toLowerCase());
+// ---------- Content-Security-Policy ----------
+// A <meta> CSP cannot use these (the browser ignores them there).
+const META_IGNORED = new Set(['frame-ancestors', 'report-uri', 'sandbox']);
+const DUPLICATE_OK = new Set(['report-uri', 'report-to']);
+const NONCE_OR_HASH = /^'(?:nonce-|sha256-|sha384-|sha512-)/;
+const ANY_SOURCE = new Set(['*', 'http:', 'https:', 'data:']);
+
+/**
+ * All policies in a CSP value. Two headers arrive joined by ", ", and each one is enforced,
+ * so "a, b" is two policies. Returns [{ directives: { name: [tokens] }, duplicates: [names] }].
+ */
+export function parseCspPolicies(value, { meta: fromMeta = false } = {}) {
+  const out = [];
+  for (const part of String(value || '').split(',')) {
+    const directives = {};
+    const duplicates = [];
+    for (const piece of part.split(';')) {
+      const tokens = piece.trim().split(/\s+/).filter(Boolean);
+      if (!tokens.length) continue;
+      const name = tokens.shift().toLowerCase();
+      if (fromMeta && META_IGNORED.has(name)) continue;
+      if (name in directives) {
+        if (!DUPLICATE_OK.has(name) && !duplicates.includes(name)) duplicates.push(name);
+        continue;
+      }
+      const list = tokens.map((t) => t.toLowerCase());
+      directives[name] = name.endsWith('-src') && !list.length ? ["'none'"] : list; // an empty source list means 'none'
+    }
+    if (Object.keys(directives).length || duplicates.length) out.push({ directives, duplicates });
   }
   return out;
+}
+
+/** The first policy's directives (kept for callers that need one policy). */
+export function parseCsp(value) {
+  return parseCspPolicies(value)[0]?.directives || {};
+}
+
+/** What one policy lets scripts and plugins do. null list = no rule at all = anything goes. */
+export function cspRisks(policy) {
+  const d = policy.directives;
+  const script = d['script-src'] || d['default-src'] || null;
+  const object = d['object-src'] || d['default-src'] || null;
+  const nonceOrHash = !!script && script.some((t) => NONCE_OR_HASH.test(t));
+  // 'strict-dynamic' with a nonce or hash: the browser ignores host sources, 'self' and 'unsafe-inline'.
+  const strictDynamic = nonceOrHash && script.includes("'strict-dynamic'");
+  return {
+    noScriptRule: !script,
+    inline: !script || (script.includes("'unsafe-inline'") && !nonceOrHash),
+    anySite: !script || (!strictDynamic && script.some((t) => ANY_SOURCE.has(t))),
+    objects: !object || object.some((t) => ANY_SOURCE.has(t)),
+    baseUri: !d['base-uri'],
+    formAction: !d['form-action'],
+  };
+}
+
+/**
+ * Grade all policies together: a script is allowed only if every policy allows it, so a
+ * weakness counts only when every policy has it.
+ */
+export function gradeCsp(policies) {
+  const risks = policies.map(cspRisks);
+  const all = (k) => risks.length > 0 && risks.every((r) => r[k]);
+  const weak = [];
+  const notes = [];
+  for (const p of policies) for (const name of p.duplicates) weak.push(`${name} is set twice in one policy, which makes the policy invalid`);
+  if (all('noScriptRule')) weak.push('it has no script-src or default-src, so any script can run');
+  else {
+    if (all('inline')) weak.push("script-src allows 'unsafe-inline'");
+    if (all('anySite')) weak.push('script-src allows scripts from any website');
+    if (all('objects')) weak.push("object-src (or default-src) does not block plugins: use object-src 'none'");
+  }
+  if (all('baseUri')) notes.push("Tip: add base-uri 'self' (or 'none') so an injected <base> tag cannot redirect your scripts");
+  if (all('formAction')) notes.push("Tip: add form-action 'self' so injected forms cannot post to other sites");
+  return { weak, notes };
+}
+
+/** Strict-Transport-Security: max-age in seconds, and whether it was sent more than once. */
+export function parseHsts(value) {
+  const v = String(value || '');
+  return { age: Number((v.match(/max-age\s*=\s*"?(\d+)/i) || [])[1] || 0), twice: v.includes(',') };
+}
+
+// ---------- Referrer-Policy ----------
+const REFERRER_VALUES = ['no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin', 'strict-origin', 'origin-when-cross-origin', 'strict-origin-when-cross-origin', 'unsafe-url'];
+// These send the page address (or at least your domain) to other sites, even over plain http.
+const REFERRER_UNSAFE = new Set(['unsafe-url', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin']);
+
+/** The policy a browser uses: the last valid value in a comma list (header first, then <meta>). */
+export function referrerPolicy(...values) {
+  const tokens = values.filter(Boolean).join(',').split(',').map((t) => t.trim().toLowerCase());
+  return tokens.filter((t) => REFERRER_VALUES.includes(t)).pop() || null;
 }
 
 export function parseCookie(line) {
@@ -37,6 +123,45 @@ export function parseCookie(line) {
 const SENSITIVE_COOKIE = /sess|^sid$|auth|token|jwt|login|remember|connect\.sid/i;
 // Cookies set by load balancers, CDNs and bot checks. They hold no login, so a missing flag matters less.
 export const INFRA_COOKIE = /^(AWSALB|AWSALBCORS|AWSALBTG|AWSALBTGCORS|AWSELB|AWSELBCORS|__cf_bm|_cfuvid|cf_clearance|__cfruid|ARRAffinity|ARRAffinitySameSite|BIGipServer.*|TS01[0-9a-f]*|incap_ses_.*|visid_incap_.*|nlbi_.*|ak_bmsc|bm_sv|_abck|bm_sz|SERVERID|ROUTEID|X-Mapping-.*)$/;
+
+/** A Set-Cookie that deletes the cookie (expired, or Max-Age of 0 or less). */
+export function deletesCookie(c, now = Date.now()) {
+  const maxAge = c.attrs['max-age'];
+  if (maxAge !== undefined && maxAge !== true && Number(maxAge) <= 0) return true;
+  const exp = typeof c.attrs.expires === 'string' ? Date.parse(c.attrs.expires) : NaN;
+  return !Number.isNaN(exp) && exp < now;
+}
+
+/**
+ * Problems with one cookie. Returns { issues: [text], serious }.
+ * host: the site's host name; https: whether the page is on HTTPS.
+ */
+export function cookieIssues(c, { host = '', https = true } = {}) {
+  const issues = [];
+  let serious = false;
+  const infra = INFRA_COOKIE.test(c.name);
+  const a = c.attrs;
+  if (https && !a.secure) {
+    issues.push('no Secure');
+    if (!infra) serious = true;
+  }
+  if (SENSITIVE_COOKIE.test(c.name) && !a.httponly) {
+    issues.push('no HttpOnly');
+    serious = true;
+  }
+  const ss = a.samesite === undefined ? null : a.samesite === true ? '' : String(a.samesite).toLowerCase();
+  if (ss === null) issues.push('no SameSite');
+  else if (!['lax', 'strict', 'none'].includes(ss)) issues.push(`SameSite=${a.samesite === true ? '' : a.samesite} is not a valid value (use Lax, Strict or None)`);
+  else if (ss === 'none' && !a.secure) {
+    issues.push('SameSite=None without Secure, so browsers reject the cookie');
+    serious = true;
+  }
+  if (c.name.startsWith('__Host-') && (!a.secure || a.path !== '/' || a.domain)) issues.push('a __Host- cookie needs Secure, Path=/ and no Domain, so browsers reject it');
+  else if (c.name.startsWith('__Secure-') && !a.secure) issues.push('a __Secure- cookie needs Secure, so browsers reject it');
+  const domain = typeof a.domain === 'string' ? a.domain.replace(/^\./, '').toLowerCase() : null;
+  if (domain && domain !== host.toLowerCase() && host.toLowerCase().endsWith(`.${domain}`)) issues.push(`Domain=${domain} also sends it to every other subdomain of ${domain}`);
+  return { issues, serious, infra };
+}
 
 export const DEBUG_SIGNS = [
   [/Traceback \(most recent call last\)/, 'a Python error trace'],
@@ -57,34 +182,79 @@ export const DEBUG_SIGNS = [
   [/Exception report[\s\S]{0,3000}?message[\s\S]{0,3000}?description[\s\S]{0,3000}?exception/i, 'the Tomcat error page'],
 ];
 
+// ---------- Debug headers ----------
+// Headers that only debug setups send: the Symfony profiler, ChromeLogger (server logs in a
+// header) and internal server names.
+export const DEBUG_HEADERS = {
+  'x-debug-token': ['medium', 'Symfony profiler token'],
+  'x-debug-token-link': ['medium', 'link to the Symfony profiler'],
+  'x-chromelogger-data': ['high', 'server logs (ChromeLogger)'],
+  'x-chromephp-data': ['high', 'server logs (ChromePhp)'],
+  'x-backend-server': ['low', 'internal server name'],
+};
+
+/** A short, masked description of a debug header value. */
+export function describeDebugHeader(name, value) {
+  if (name === 'x-chromelogger-data' || name === 'x-chromephp-data') {
+    try {
+      const j = JSON.parse(Buffer.from(String(value), 'base64').toString('utf8'));
+      const rows = Array.isArray(j.rows) ? j.rows : [];
+      let first = rows.length ? JSON.stringify(rows[0][0]).slice(0, 100) : '';
+      for (const f of findSecrets(first)) first = first.split(f.value).join(mask(f.value));
+      return `${plural(rows.length, 'log row')}${first ? `, first: ${first}` : ''}`;
+    } catch {
+      return 'present (not readable)';
+    }
+  }
+  return String(value).slice(0, 80);
+}
+
 export async function run(ctx, add) {
   const h = ctx.page.headers;
   const missing = (name, value) => ctx.missingHeaders.push([name, value]);
 
+  // Debug headers: on the answers we already have, and on every answer from now on.
+  const debugSeen = (ctx.found.debugHeaders = new Map());
+  const noteDebug = (r) => {
+    if (!r?.headers) return;
+    try {
+      if (new URL(r.url).hostname !== ctx.host) return;
+    } catch {
+      return;
+    }
+    for (const name of Object.keys(DEBUG_HEADERS)) if (r.headers[name] && !debugSeen.has(name)) debugSeen.set(name, { url: r.url, value: r.headers[name] });
+  };
+  for (const r of [...ctx.chain, ctx.notFound]) noteDebug(r);
+  ctx.client.watch?.(noteDebug);
+
   // 1. HSTS
   if (ctx.https) {
     const v = h['strict-transport-security'];
-    const age = v ? Number((v.match(/max-age\s*=\s*"?(\d+)/i) || [])[1] || 0) : 0;
+    const { age, twice } = parseHsts(v); // two headers arrive joined by ", "
     if (!v) missing('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     add({
       id: 'security.hsts',
       title: 'HSTS (always use HTTPS)',
       level: 'medium',
-      status: v && age >= 15552000 ? 'pass' : 'fail',
+      status: v && !twice && age >= 15552000 ? 'pass' : 'fail',
       summary: !v
         ? 'The Strict-Transport-Security header is missing'
-        : age < 15552000
-          ? `max-age is only ${plural(Math.round(age / 86400), 'day')}`
-          : `Strict-Transport-Security: ${v}`,
+        : twice
+          ? 'Strict-Transport-Security is sent more than once, which makes it invalid'
+          : age < 15552000
+            ? `max-age is only ${plural(Math.round(age / 86400), 'day')}`
+            : `Strict-Transport-Security: ${v}`,
+      evidence: twice ? [`Strict-Transport-Security: ${v.slice(0, 200)}`] : [],
       why: 'It tells browsers to always use HTTPS for your site, even when someone clicks an old http:// link.',
-      fix: !v ? SEE_FIX : 'Raise max-age to at least 15552000 (180 days). 31536000 (1 year) is the usual value.',
+      fix: !v ? SEE_FIX : twice ? 'Send the header only once (it is often added both by the app and by the server or CDN).' : 'Raise max-age to at least 15552000 (180 days). 31536000 (1 year) is the usual value.',
       learn: HEADERS_LEARN,
     });
   }
 
   // 2. Content-Security-Policy
   const cspHeader = h['content-security-policy'];
-  const csp = cspHeader || meta(ctx.doc, 'content-security-policy');
+  const cspMeta = meta(ctx.doc, 'content-security-policy');
+  const csp = cspHeader || cspMeta;
   if (!csp) {
     missing('Content-Security-Policy-Report-Only', '');
     add({
@@ -100,24 +270,19 @@ export async function run(ctx, add) {
       learn: HEADERS_LEARN,
     });
   } else {
-    const d = parseCsp(csp);
-    const scriptSrc = d['script-src'] || d['default-src'];
-    const weak = [];
-    if (!scriptSrc) weak.push('it has no script-src or default-src, so any script can run');
-    else {
-      const hasNonce = scriptSrc.some((t) => /^'(nonce-|sha256-|sha384-|sha512-)/.test(t));
-      const strictDynamic = scriptSrc.includes("'strict-dynamic'");
-      if (scriptSrc.includes("'unsafe-inline'") && !hasNonce) weak.push("script-src allows 'unsafe-inline'");
-      if (!strictDynamic && scriptSrc.some((t) => ['*', 'https:', 'http:', 'data:'].includes(t)))
-        weak.push('script-src allows scripts from any website');
-    }
+    // The header and a <meta> policy are both enforced.
+    const policies = [...parseCspPolicies(cspHeader), ...parseCspPolicies(cspMeta, { meta: true })];
+    const { weak, notes } = gradeCsp(policies);
+    const shown = [cspHeader, cspMeta].filter(Boolean).map((v) => (v.length > 220 ? `${v.slice(0, 220)}…` : v));
     add({
       id: 'security.csp',
       title: 'Content-Security-Policy',
       level: weak.length ? 'low' : 'medium',
       status: weak.length ? 'fail' : 'pass',
-      summary: weak.length ? `A CSP is set, but ${weak.join(' and ')}` : `A CSP is set${cspHeader ? '' : ' (with a meta tag)'}`,
-      evidence: [csp.length > 220 ? `${csp.slice(0, 220)}…` : csp],
+      summary: weak.length
+        ? `A CSP is set, but ${weak.join(' and ')}`
+        : `A CSP is set${cspHeader ? '' : ' (with a meta tag)'}${policies.length > 1 ? ` (${policies.length} policies, all enforced)` : ''}`,
+      evidence: [...shown, ...notes],
       why: 'With these gaps, the CSP will not stop an XSS attack.',
       fix: "Remove 'unsafe-inline' and wildcards from script-src. Use nonces or hashes for the inline scripts you need.",
       learn: HEADERS_LEARN,
@@ -159,17 +324,27 @@ export async function run(ctx, add) {
   });
 
   // 5. Referrer-Policy
-  const ref = (h['referrer-policy'] || '').toLowerCase();
-  const refWeak = /unsafe-url|no-referrer-when-downgrade/.test(ref);
-  if (!ref) missing('Referrer-Policy', 'strict-origin-when-cross-origin');
+  const refHeader = h['referrer-policy'] || '';
+  const refMeta = meta(ctx.doc, 'referrer') || '';
+  const ref = referrerPolicy(refHeader, refMeta);
+  const refSet = !!(refHeader || refMeta);
+  if (!refHeader) missing('Referrer-Policy', 'strict-origin-when-cross-origin');
+  const refUnsafe = ref && REFERRER_UNSAFE.has(ref);
   add({
     id: 'security.referrer',
     title: 'Referrer-Policy',
     level: 'low',
-    status: ref && !refWeak ? 'pass' : 'fail',
-    summary: !ref ? 'The Referrer-Policy header is missing' : refWeak ? `Referrer-Policy: ${ref} sends full page addresses to other sites` : `Referrer-Policy: ${ref}`,
+    // Not set is fine: browsers default to strict-origin-when-cross-origin.
+    status: !refSet ? 'info' : !ref || refUnsafe ? 'fail' : 'pass',
+    summary: !refSet
+      ? 'Not set: browsers then use strict-origin-when-cross-origin, which is safe. Setting it makes that sure in every browser.'
+      : !ref
+        ? `"${(refHeader || refMeta).slice(0, 80)}" is not a valid Referrer-Policy, so browsers ignore it`
+        : refUnsafe
+          ? `Referrer-Policy: ${ref} sends ${ref === 'origin' || ref === 'origin-when-cross-origin' ? 'your domain' : 'full page addresses'} to other sites, even over plain http://`
+          : `Referrer-Policy: ${ref}${refMeta && !refHeader ? ' (meta tag)' : ''}`,
     why: 'Page addresses can contain private data (search terms, reset tokens). This header limits what other sites see.',
-    fix: refWeak ? 'Use strict-origin-when-cross-origin.' : SEE_FIX,
+    fix: refUnsafe || (refSet && !ref) ? 'Use strict-origin-when-cross-origin (or no-referrer).' : SEE_FIX,
     learn: HEADERS_LEARN,
   });
 
@@ -180,30 +355,22 @@ export async function run(ctx, add) {
     id: 'security.permissions',
     title: 'Permissions-Policy',
     level: 'low',
-    status: pp ? 'pass' : 'fail',
-    summary: pp ? 'Permissions-Policy is set' : 'The Permissions-Policy header is missing',
+    status: pp ? 'pass' : 'info',
+    summary: pp ? 'Permissions-Policy is set' : 'Not set. Optional: it turns off browser features (camera, microphone, location) you do not use.',
     why: 'Turns off browser features you do not use (camera, microphone, location), so injected code cannot use them either.',
     fix: `${SEE_FIX} If your site needs one of these features, remove it from the list.`,
     learn: HEADERS_LEARN,
   });
 
   // 7. Cookies
-  const all = ctx.chain.flatMap((r) => r.cookies || []);
+  // Cookies being deleted (expired, Max-Age=0) are left out: they will not be stored.
+  const all = ctx.chain.flatMap((r) => r.cookies || []).filter((line) => !deletesCookie(parseCookie(line)));
   const problems = [];
   let serious = false;
   for (const line of all) {
     const c = parseCookie(line);
-    const issues = [];
-    const infra = INFRA_COOKIE.test(c.name);
-    if (ctx.https && !c.attrs.secure) {
-      issues.push('no Secure');
-      if (!infra) serious = true;
-    }
-    if (SENSITIVE_COOKIE.test(c.name) && !c.attrs.httponly) {
-      issues.push('no HttpOnly');
-      serious = true;
-    }
-    if (!c.attrs.samesite) issues.push('no SameSite');
+    const { issues, serious: bad, infra } = cookieIssues(c, { host: ctx.host, https: ctx.https });
+    if (bad) serious = true;
     if (issues.length) problems.push(`${c.name}: ${issues.join(', ')}${infra ? ' (load balancer / CDN cookie, no login inside)' : ''}`);
   }
   add({
@@ -217,7 +384,7 @@ export async function run(ctx, add) {
         ? `${plural(problems.length, 'cookie')} without safe settings`
         : `${plural(all.length, 'cookie')}, all with safe settings`,
     evidence: problems.slice(0, 8),
-    why: 'Secure keeps cookies off plain http://, HttpOnly hides login cookies from scripts (and from XSS), SameSite helps stop CSRF.',
+    why: 'Secure keeps cookies off plain http://, HttpOnly hides login cookies from scripts (and from XSS), SameSite helps stop CSRF. A cookie with a broken setting may be rejected by the browser.',
     fix: 'Set cookies with: Secure; HttpOnly; SameSite=Lax (use SameSite=None; Secure only for cookies that must work across sites).',
     learn: `${NOTES}/pages/web/session-flaws.html`,
   });
@@ -345,6 +512,23 @@ export async function finish(ctx, add) {
     why: 'Debug pages and database errors show file paths, code, table names and sometimes passwords. Production sites must hide them.',
     fix: 'Turn off debug mode in production (DEBUG=False, APP_DEBUG=false, display_errors=Off, NODE_ENV=production) and show a plain error page instead of the database error.',
   });
+
+  // 11b. Debug headers
+  const dh = [...(ctx.found.debugHeaders || new Map())];
+  if (dh.length) {
+    const order = ['low', 'medium', 'high'];
+    const level = dh.map(([n]) => DEBUG_HEADERS[n][0]).sort((a, b) => order.indexOf(b) - order.indexOf(a))[0];
+    add({
+      id: 'security.debug-headers',
+      title: 'Debug headers',
+      level,
+      status: 'fail',
+      summary: `The server sends debug headers: ${dh.map(([n]) => DEBUG_HEADERS[n][1]).join(', ')}`,
+      evidence: dh.map(([n, x]) => `${shortPath(x.url)}: ${n}: ${describeDebugHeader(n, x.value)}`),
+      why: 'Debug headers show server logs, internal names or a link to a profiler with every request, setting and query. Production must not send them.',
+      fix: 'Turn off debug mode and debug tools in production (Symfony: APP_ENV=prod; remove ChromeLogger / ChromePhp), and strip internal headers like X-Backend-Server at the proxy.',
+    });
+  }
 
   // 12. Password prompts (Basic / Digest) on plain http:// (ZAP)
   const insecure = seen.auth.filter((a) => sameHost(a.url) && a.url.startsWith('http:') && /\b(basic|digest)\b/i.test(a.auth));

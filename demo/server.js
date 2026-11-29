@@ -22,6 +22,7 @@ export const FAKE = {
   razorpayTest: ['rzp', 'test', 'DEMO0000000000'].join('_'),
   dbUrl: ['postgres://shop', ':', 'Demo-Pass-123', '@db.internal:5432/shop'].join(''),
   dbPass: ['Demo', 'Prod', 'Pass', '456'].join('-'),
+  bcrypt: ['$2b$10$', 'DemoSaltDemoSaltDemoSa', 'DemoHashDemoHashDemoHashDemoHas'].join(''),
   braintree: ['access_token', '$production$', 'demo00demo00demo', '$', '0123456789abcdef0123456789abcdef'].join(''),
 };
 
@@ -32,6 +33,7 @@ function badSite(req, res, host) {
     'content-type': 'text/html; charset=utf-8',
     server: 'nginx/1.18.0',
     'x-powered-by': 'PHP/7.4.3',
+    'x-debug-token': 'a1b2c3', // the Symfony profiler is on
   };
   const origin = req.headers.origin;
   if (origin) {
@@ -72,7 +74,8 @@ function badSite(req, res, host) {
       // A normal customer login (only "info").
       return send(200, 'text/html; charset=utf-8', '<!doctype html><html lang="en"><head><title>Log in</title></head><body><form method="post" action="/login"><input name="email"><input type="password" name="password"><button>Log in</button></form></body></html>');
     case '/admin':
-      return send(302, 'text/html', '', { location: '/admin/login' });
+      // Redirects to the login, but sends the admin page too (execution after redirect).
+      return send(302, 'text/html', '<html><body><h1>Shop admin</h1><table><tr><td>Orders today</td><td>42</td></tr></table><a href="/admin/orders">Orders</a> <a href="/admin/users">Users</a></body></html>', { location: '/admin/login' });
     case '/admin/login':
       // An admin login at the address every bot tries first.
       return send(200, 'text/html; charset=utf-8', '<!doctype html><html lang="en"><head><title>Admin</title></head><body><form method="post"><input name="user"><input type="password" name="pass"><button>Sign in</button></form></body></html>');
@@ -87,7 +90,7 @@ function badSite(req, res, host) {
     case '/api/secrets':
       return send(200, 'application/json', JSON.stringify({ paymentToken: FAKE.braintree, mailer: { apiToken: 'demo0000demo0000demo0000' } }));
     case '/api/users':
-      return send(200, 'application/json', JSON.stringify([1, 2, 3, 4].map((i) => ({ id: i, email: `user${i}@shop-customer.test` }))));
+      return send(200, 'application/json', JSON.stringify([1, 2, 3, 4].map((i) => ({ id: i, email: `user${i}@shop-customer.test`, password_hash: FAKE.bcrypt.slice(0, -1) + i }))));
     case '/api/orders/cancel':
       return send(500, 'text/plain', 'This must never be called by a scanner');
     case '/api/mcp':

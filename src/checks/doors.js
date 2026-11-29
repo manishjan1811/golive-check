@@ -87,6 +87,28 @@ export const PANELS = [
 ];
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+/**
+ * A redirect that also sends the page it redirects away from (execution after redirect):
+ * the browser follows the redirect, but anyone who ignores it reads the page. Small
+ * "Moved / Found / Redirecting to …" pages do not count.
+ */
+export function pageWithRedirect(r) {
+  if (!r || r.status < 300 || r.status >= 400 || r.status === 304 || !r.location || !r.text) return null;
+  const body = r.text.trim();
+  const words = body.replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean).length;
+  const hrefs = new Set();
+  for (const m of body.matchAll(/href\s*=\s*["']?([^"'\s>]+)/gi)) {
+    try {
+      const u = new URL(m[1], r.url).href;
+      if (u !== r.location) hrefs.add(u);
+    } catch {
+      /* skip */
+    }
+  }
+  const page = (body.length > r.location.length + 300 && words > 40) || hrefs.size >= 2 || /<(?:form|input|table)\b/i.test(body);
+  return page ? { bytes: body.length, links: hrefs.size, words } : null;
+}
+
 export async function run(ctx, add) {
   const { client, origin } = ctx;
   const get = (path, opts = {}) => client.request(origin + path, { maxBytes: 65536, cache: false, ...opts });
@@ -114,6 +136,9 @@ export async function run(ctx, add) {
     pool(gql, 3, async (p) => {
       const viaGet = await get(`${p}?query=${encodeURIComponent(introspect)}`, { headers: { accept: 'application/json', 'apollo-require-preflight': 'true' }, maxBytes: 20000 });
       if (viaGet.status === 200 && /"__schema"\s*:\s*\{/.test(viaGet.text)) return Object.assign(viaGet, { via: 'GET' });
+      // A 200 GraphQL answer to GET (for example "introspection is disabled") settles it: no POST.
+      // A refusal ("POST only", 405, 400) falls back to POST.
+      if (viaGet.status === 200 && /json/i.test(viaGet.headers['content-type'] || '') && /"(?:data|errors)"\s*:/.test(viaGet.text)) return Object.assign(viaGet, { via: 'GET' });
       const viaPost = await get(p, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -167,6 +192,40 @@ export async function run(ctx, add) {
     why: 'Introspection lists every query, mutation and field, including admin-only ones.',
     fix: 'Turn off introspection in production (for Apollo Server: introspection: false).',
   });
+
+  // 3b. Pages sent along with a redirect, on the admin and panel addresses
+  const redirected = [];
+  const hops = [
+    ...res,
+    ...lr.flatMap((n) => n.chain),
+    ...pr.flatMap((n) => n.chain),
+  ];
+  const seenHop = new Set();
+  for (const r of hops) {
+    if (!r?.url || seenHop.has(r.url)) continue;
+    seenHop.add(r.url);
+    let u;
+    try {
+      u = new URL(r.url);
+    } catch {
+      continue;
+    }
+    if (u.origin !== origin) continue;
+    const p = pageWithRedirect(r);
+    if (p) redirected.push(`${u.pathname} → ${r.location.replace(origin, '')}: ${r.status} with ${p.bytes} bytes of page (${plural(p.links, 'link')}, ${plural(p.words, 'word')})`);
+  }
+  if (redirected.length) {
+    add({
+      id: 'doors.redirect-body',
+      title: 'Page sent along with a redirect',
+      level: 'high',
+      status: 'fail',
+      summary: `${plural(redirected.length, 'address redirects', 'addresses redirect')} to another page but also ${redirected.length === 1 ? 'sends' : 'send'} the page itself`,
+      evidence: redirected.slice(0, 5),
+      why: 'The browser follows the redirect, but anyone who ignores it (curl, a proxy, an attacker) reads the page that the redirect was meant to protect, often an admin page.',
+      fix: 'Stop right after sending the redirect (PHP: exit; after header("Location: …"); other frameworks: return the redirect instead of continuing to render).',
+    });
+  }
 
   // 4. Login pages at default addresses
   const logins = new Map(); // path -> how we found it

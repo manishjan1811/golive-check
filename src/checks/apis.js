@@ -33,6 +33,25 @@ export function secretLikeValues(json, out = [], path = '') {
   return out;
 }
 
+// ---------- Password hashes ----------
+// Standard hash formats (bcrypt, sha512crypt / sha256crypt / md5crypt, Argon2). Idea from
+// OWASP ZAP's Hash Disclosure rule; the patterns follow the formats' own definitions.
+export const HASH_RULES = [
+  ['bcrypt', /\$2[abxy]?\$\d{2}\$[./A-Za-z0-9]{53}/g],
+  ['SHA-512 crypt', /\$6\$(?:rounds=\d+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}/g],
+  ['SHA-256 crypt', /\$5\$(?:rounds=\d+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{43}/g],
+  ['MD5 crypt', /\$1\$[./A-Za-z0-9]{1,8}\$[./A-Za-z0-9]{22}/g],
+  ['Argon2', /\$argon2(?:id|i|d)\$v=\d+\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+/]{8,}\$[A-Za-z0-9+/]{16,}/g],
+];
+
+/** Password hashes in a text. Returns [{ kind, value }]. */
+export function findHashes(text) {
+  const t = String(text || '').replace(/\\\//g, '/'); // JSON may write / as \/
+  const out = [];
+  for (const [kind, re] of HASH_RULES) for (const m of t.matchAll(re)) if (!out.some((o) => o.value === m[0])) out.push({ kind, value: m[0] });
+  return out;
+}
+
 // ---------- Open database ----------
 const DB_PASS_KEY = /^(password|passwd|pwd|pass|db_password|dbpassword)$/i;
 const DB_HOST_KEY = /^(host|hostname|server|address|db_host|dbhost)$/i;
@@ -304,4 +323,43 @@ export async function run(ctx, add) {
       evidence: answers.slice(0, 8).map((a) => `${a.path} (${a.how})`),
     });
   }
+}
+
+/** Password hashes in any JSON or error answer the checks got. */
+export async function finish(ctx, add) {
+  const seen = ctx.seen || { json: [], errors: [] };
+  const leaked = new Set(ctx.found.leaked || []);
+  const hits = [];
+  const done = new Set();
+  for (const r of [...(seen.json || []), ...(seen.errors || [])]) {
+    if (done.has(r.url) || leaked.has(r.url) || /javascript|css/i.test(r.type || '')) continue;
+    done.add(r.url);
+    try {
+      if (new URL(r.url).hostname !== ctx.host) continue;
+    } catch {
+      continue;
+    }
+    const found = findHashes(r.text);
+    if (found.length) hits.push({ url: r.url, status: r.status, found });
+  }
+  if (!hits.length) return;
+  const count = hits.reduce((n, h) => n + h.found.length, 0);
+  add({
+    id: 'api.password-hashes',
+    title: 'Password hashes in public answers',
+    level: 'high',
+    status: 'fail',
+    summary: `${plural(count, 'password hash', 'password hashes')} can be read without a login`,
+    evidence: hits.slice(0, 5).map((h) => {
+      let path = h.url;
+      try {
+        path = new URL(h.url).pathname;
+      } catch {
+        /* keep the full address */
+      }
+      return `${path}${h.status >= 400 ? ` (error ${h.status})` : ''}: ${h.found.slice(0, 2).map((f) => `${f.kind} ${mask(f.value)}`).join(', ')}${h.found.length > 2 ? ` and ${h.found.length - 2} more` : ''}`;
+    }),
+    why: 'Hashes can be cracked offline, and weak or reused passwords fall within minutes. They also show which accounts exist.',
+    fix: 'Never send password hashes to the browser: remove the field from API answers and error messages. Then ask the affected users to change their passwords.',
+  });
 }
