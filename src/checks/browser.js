@@ -36,6 +36,17 @@ export async function run(ctx, add) {
     add({ id: 'browser.skip', title: 'Real browser checks', status: 'skip', summary: r.error });
     return;
   }
+  // Never report "passed" for a page Chrome could not open.
+  const staticWordsCheck = ctx.doc.text ? ctx.doc.text.split(/\s+/).length : 0;
+  if (r.navError || (r.inspect && r.inspect.words === 0 && staticWordsCheck > 30 && r.failed.some((f) => f.type === 'Document'))) {
+    add({
+      id: 'browser.skip',
+      title: 'Real browser checks',
+      status: 'skip',
+      summary: `Chrome could not open the page (${r.navError || r.failed.find((f) => f.type === 'Document')?.reason}), so the browser checks were skipped`,
+    });
+    return;
+  }
   const i = r.inspect || {};
 
   // 1. JavaScript errors
@@ -52,7 +63,8 @@ export async function run(ctx, add) {
   });
 
   // 2. Files that failed to load
-  const broken = [...r.bad, ...r.failed.filter((f) => !/BLOCKED|blocked/i.test(f.reason || '') || /mixed/i.test(f.reason || ''))];
+  // favicon.ico has its own check under SEO, so it is not counted here.
+  const broken = [...r.bad, ...r.failed.filter((f) => !/BLOCKED|blocked/i.test(f.reason || '') || /mixed/i.test(f.reason || ''))].filter((f) => !/\/favicon\.ico(\?|$)/i.test(f.url || ''));
   const important = broken.filter((f) => ['Script', 'Stylesheet', 'Document', 'Font'].includes(f.type));
   add({
     id: 'browser.resources',
