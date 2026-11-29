@@ -44,6 +44,7 @@ export function renderTerminal(report, { color = true, quiet = false, columns = 
 
   out.push('');
   out.push(`  ${k.bold('GoLive Check')} ${k.dim(VERSION)}  ${k.dim('·')}  ${report.url}`);
+  if (report.site) out.push(`  ${k.purple(report.site.label)}`);
   out.push(k.dim(`  ${when} · ${report.requests} requests · ${formatDuration(report.durationMs)}${report.platform.id === 'generic' ? '' : ` · host: ${report.platform.name}`}`));
 
   if (!quiet) {

@@ -42,6 +42,12 @@ export const PROBES = [
   ['/backup.sql', 'Database dump (backup.sql)', 'critical', SQL, 'A database dump holds every user, order and password hash.', 'Delete it from the server now. Keep dumps in private storage.'],
   ['/dump.sql', 'Database dump (dump.sql)', 'critical', SQL, 'A database dump holds every user, order and password hash.', 'Delete it from the server now. Keep dumps in private storage.'],
   ['/database.sql', 'Database dump (database.sql)', 'critical', SQL, 'A database dump holds every user, order and password hash.', 'Delete it from the server now. Keep dumps in private storage.'],
+  ['/.env.bak', '.env backup', 'critical', ENV, ENV_WHY, ENV_FIX],
+  ['/.env.save', '.env backup', 'critical', ENV, ENV_WHY, ENV_FIX],
+  ['/configuration.php.bak', 'Joomla config backup', 'critical', (r) => /\$password|\$secret|class JConfig/.test(r.text), 'A copy of configuration.php shows the database password as plain text.', 'Delete the backup file and change the database password.'],
+  ['/configuration.php~', 'Joomla config backup', 'critical', (r) => /\$password|\$secret|class JConfig/.test(r.text), 'A copy of configuration.php shows the database password as plain text.', 'Delete the backup file and change the database password.'],
+  ['/app/etc/env.php', 'Magento env.php', 'critical', (r) => /'crypt'|'db'\s*=>/.test(r.text), 'It holds the Magento database password and the encryption key.', 'Point the web root to /pub and block /app for visitors, then change the database password and key.'],
+  ['/web.config.bak', 'web.config backup', 'high', (r) => /<configuration>/i.test(r.text) && /connectionString|appSettings/i.test(r.text), 'It can show database connection strings and app secrets.', 'Delete the backup file and change any password that was in it.'],
   ['/.npmrc', '.npmrc file', 'high', (r) => notHtml(r) && /_authToken|_auth\s*=|registry\s*=/.test(r.text), 'It can hold an npm token that lets someone publish packages as you.', 'Delete it from the server and revoke any npm token that was in it.'],
   ['/.htpasswd', '.htpasswd file', 'high', (r) => notHtml(r) && /^[^:\s<]+:(\$apr1\$|\$2[aby]\$|\{SHA\})/m.test(r.text), 'It holds user names and password hashes that can be cracked offline.', 'Move it outside the website folder and change those passwords.'],
   ['/storage/logs/laravel.log', 'Laravel log', 'high', (r) => /\]\s*\w+\.(ERROR|INFO|DEBUG|WARNING|CRITICAL)/.test(r.text) && notHtml(r), 'Logs show errors, file paths, emails and sometimes tokens.', 'Point the web root to /public (not the project folder) and delete public logs.'],
@@ -58,9 +64,9 @@ const LISTING = /<title>\s*Index of \/|<h1>\s*Index of \/|Directory listing for 
 
 export async function run(ctx, add) {
   const { client, origin } = ctx;
-  const get = (path) => client.request(origin + path, { maxBytes: 16384, headers: { range: 'bytes=0-16383' }, cache: false });
+  const get = (path) => client.request(origin + path, { maxBytes: 16384, cache: false });
 
-  const res = await pool(PROBES, 6, ([path]) => get(path));
+  const res = await pool(PROBES, 8, ([path]) => get(path));
   const open = [];
   PROBES.forEach((p, i) => {
     const r = res[i];
@@ -94,14 +100,14 @@ export async function run(ctx, add) {
 
   // Folder listings
   const { files } = await collect(ctx);
-  const dirs = new Set(['/uploads/', '/images/']);
+  const dirs = new Set(['/uploads/', '/images/', ...(ctx.site?.cms === 'WordPress' ? ['/wp-content/uploads/', '/wp-content/plugins/'] : [])]);
   for (const f of files) {
     if (!sameSite(f.url, ctx.host)) continue;
     const p = new URL(f.url).pathname;
     const dir = p.slice(0, p.lastIndexOf('/') + 1);
     if (dir.length > 1) dirs.add(dir);
   }
-  const list = [...dirs].slice(0, 6);
+  const list = [...dirs].slice(0, 8);
   const listed = [];
   const lr = await pool(list, 4, (d) => client.request(origin + d, { maxBytes: 20000 }));
   lr.forEach((r, i) => {

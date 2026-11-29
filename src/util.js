@@ -72,11 +72,24 @@ export function isLocalHost(host) {
 const TWO_LEVEL_SUFFIX =
   /^(co|com|net|org|gov|ac|edu|gen|firm|ind|nic|res|ltd|plc|me)\.(in|uk|au|nz|jp|za|br|sg|my|ae|sa|pk|bd|id|th|il|tr|kr|np|lk|ng|ke|eg|mx|ar)$/;
 
-/** example.com for www.example.com, example.co.in for shop.example.co.in. */
+// Hosting platforms where each customer gets their own subdomain (name.github.io).
+// The customer's site is the subdomain, not the platform's domain.
+const PLATFORM_SUFFIX =
+  /\.(github\.io|gitlab\.io|vercel\.app|netlify\.app|pages\.dev|workers\.dev|web\.app|firebaseapp\.com|herokuapp\.com|onrender\.com|fly\.dev|railway\.app|deno\.dev|surge\.sh|glitch\.me|replit\.app|repl\.co|azurewebsites\.net|azurestaticapps\.net|appspot\.com|amplifyapp\.com|cloudfront\.net|blogspot\.com|wordpress\.com|wixsite\.com|myshopify\.com|squarespace\.com|webflow\.io|framer\.website|framer\.app|bitbucket\.io|ngrok-free\.app|ngrok\.io)$/i;
+
+/** The hosting platform's domain if this is a platform subdomain (github.io), else null. */
+export function platformSuffix(host) {
+  const m = String(host).toLowerCase().match(PLATFORM_SUFFIX);
+  return m ? m[1] : null;
+}
+
+/** example.com for www.example.com, example.co.in for shop.example.co.in, name.github.io for name.github.io. */
 export function baseDomain(host) {
   const h = host.toLowerCase();
   if (/^[\d.]+$/.test(h) || h.includes(':')) return h;
   const parts = h.split('.');
+  const platform = platformSuffix(h);
+  if (platform) return parts.slice(-(platform.split('.').length + 1)).join('.');
   if (parts.length <= 2) return h;
   const lastTwo = parts.slice(-2).join('.');
   return TWO_LEVEL_SUFFIX.test(lastTwo) ? parts.slice(-3).join('.') : lastTwo;

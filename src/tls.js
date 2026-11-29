@@ -55,3 +55,45 @@ export function certInfo(host, port = 443, timeout = 10000) {
     socket.on('error', (e) => finish({ ok: false, error: e.code || e.message }));
   });
 }
+
+/** Does the server still accept TLS 1.0 or 1.1? Never throws. */
+export function acceptsOldTls(host, port = 443, timeout = 8000) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => {
+      if (!done) {
+        done = true;
+        resolve(v);
+      }
+    };
+    let socket;
+    try {
+      socket = tls.connect(
+        {
+          host,
+          port,
+          servername: net.isIP(host) ? undefined : host,
+          rejectUnauthorized: false,
+          minVersion: 'TLSv1',
+          maxVersion: 'TLSv1.1',
+          ciphers: 'DEFAULT:@SECLEVEL=0',
+        },
+        () => {
+          finish({ ok: true, accepted: true, protocol: socket.getProtocol() });
+          socket.end();
+        },
+      );
+    } catch (e) {
+      finish({ ok: false, error: e.code || e.message });
+      return;
+    }
+    socket.setTimeout(timeout, () => {
+      socket.destroy();
+      finish({ ok: false, error: 'timed out' });
+    });
+    socket.on('error', (e) => {
+      if (/NO_PROTOCOLS_AVAILABLE|NO_CIPHERS_AVAILABLE/.test(`${e.code} ${e.message}`)) finish({ ok: false, error: 'this computer cannot test TLS 1.0' });
+      else finish({ ok: true, accepted: false });
+    });
+  });
+}

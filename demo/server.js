@@ -1,6 +1,7 @@
 // Two tiny local websites for trying GoLive Check and for the tests:
 //   bad  = full of launch mistakes on purpose
 //   good = a site that passes
+//   shop = a WordPress + WooCommerce shop with typical launch mistakes
 // Run: node demo/server.js bad 4400   (then: golive-check http://127.0.0.1:4400)
 //
 // The fake keys are built at runtime from harmless parts, so this file never
@@ -18,6 +19,7 @@ export const FAKE = {
   serviceRole: fakeJwt({ iss: 'supabase', ref: REF, role: 'service_role', iat: 1700000000, exp: 2000000000 }),
   anon: fakeJwt({ iss: 'supabase', ref: REF, role: 'anon', iat: 1700000000, exp: 2000000000 }),
   stripe: ['sk', 'live', 'DEMO0000000000000000000000'].join('_'),
+  razorpayTest: ['rzp', 'test', 'DEMO0000000000'].join('_'),
 };
 
 const LONG_AR = 'مرحبا بكم في متجرنا الجديد. نحن نبيع أفضل المنتجات بأفضل الأسعار في المدينة، مع توصيل سريع إلى باب منزلك.';
@@ -130,7 +132,7 @@ function goodSite(req, res, host) {
 </head>
 <body>
 ${main}
-<footer><a href="/privacy">Privacy policy</a></footer>
+<footer><a href="/privacy">Privacy policy</a> · <a href="/contact">Contact us</a></footer>
 </body>
 </html>`;
   switch (path) {
@@ -174,12 +176,92 @@ ${main}
   }
 }
 
+// A WordPress + WooCommerce shop with typical launch mistakes.
+const RZP_TEST = ['rzp', 'test', 'DEMO0000000000'].join('_');
+const WP_API = {
+  '/wpapi/core/version-check/1.7/': { offers: [{ current: '6.8.2' }] },
+  'contact-form-7': { version: '6.1' },
+  woocommerce: { version: '10.2.1' },
+  storefront: { version: '4.6.1' },
+};
+
+function shopSite(req, res, host) {
+  const url = new URL(req.url, `http://${host}`);
+  const path = url.pathname;
+  const send = (status, type, body, extra = {}) => {
+    res.writeHead(status, { 'content-type': type, server: 'Apache', ...extra });
+    res.end(body);
+  };
+  const page = (title, main, head = '') => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<meta name="description" content="Handmade cotton shirts from Jaipur, block-printed by local artisans and shipped across India in 3 days.">
+<meta name="generator" content="WordPress 6.2.1">
+<link rel="https://api.w.org/" href="/wp-json/">
+<link rel="stylesheet" href="/wp-content/themes/storefront/style.css?ver=4.1.0">
+<script src="/wp-includes/js/jquery/jquery.min.js?ver=1.12.4"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.12.1/jquery-ui.min.js"></script>
+<script src="https://cdn.polyfill.io/v3/polyfill.min.js"></script>
+<script src="/wp-content/plugins/contact-form-7/includes/js/index.js?ver=5.7"></script>
+<script src="/wp-content/plugins/woocommerce/assets/js/frontend/cart.min.js?ver=8.0.0"></script>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>var rzpOptions = { key: "${RZP_TEST}", currency: "INR" };</script>
+${head}
+</head>
+<body class="home woocommerce">
+${main}
+<footer><a href="/privacy-policy/">Privacy policy</a> · <a href="/terms/">Terms</a></footer>
+</body>
+</html>`;
+  if (path.startsWith('/wpapi/')) {
+    const slug = url.searchParams.get('request[slug]');
+    const body = WP_API[path] || WP_API[slug];
+    return body ? send(200, 'application/json', JSON.stringify(body)) : send(404, 'application/json', '{"error":"Plugin not found."}');
+  }
+  switch (path) {
+    case '/':
+      return send(200, 'text/html; charset=utf-8', page('Jaipur Cotton Shirts | Handmade block-print shirts',
+        '<h1>Handmade cotton shirts</h1><p>Block-printed in Jaipur. Free shipping across India.</p><a href="/shop/">Shop</a> <a href="/cart/">Cart</a> <a href="/product/blue-shirt/">Blue shirt</a> <button>Add to cart</button>'));
+    case '/product/blue-shirt/':
+      return send(200, 'text/html; charset=utf-8', page('Blue shirt | Jaipur Cotton Shirts', '<h1>Blue shirt</h1>',
+        '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Blue shirt"}</script>'));
+    case '/wp-json/wp/v2/users':
+      return send(200, 'application/json', JSON.stringify([{ id: 1, slug: 'admin' }, { id: 2, slug: 'shopmanager' }]));
+    case '/xmlrpc.php':
+      return send(405, 'text/plain', 'XML-RPC server accepts POST requests only.');
+    case '/wp-admin/install.php':
+      return send(200, 'text/html', '<h1>Already Installed</h1><p>You appear to have already installed WordPress.</p>');
+    case '/wp-content/plugins/contact-form-7/readme.txt':
+      return send(200, 'text/plain', '=== Contact Form 7 ===\nStable tag: 5.7\n');
+    case '/wp-content/plugins/woocommerce/readme.txt':
+      return send(403, 'text/html', 'Forbidden');
+    case '/wp-content/themes/storefront/style.css':
+      return send(200, 'text/css', '/*\nTheme Name: Storefront\nVersion: 4.1.0\n*/');
+    case '/wp-content/uploads/':
+      return send(200, 'text/html', '<html><head><title>Index of /wp-content/uploads</title></head><body><h1>Index of /wp-content/uploads</h1></body></html>');
+    case '/phpmyadmin/':
+      return send(200, 'text/html', '<html><head><title>phpMyAdmin</title></head><body><form method="post"><input name="pma_username"><input type="password" name="pma_password"></form></body></html>');
+    case '/swagger.json':
+      return send(200, 'application/json', JSON.stringify({ openapi: '3.0.0', paths: { '/api/orders': {} } }));
+    case '/graphql':
+      if (req.method === 'POST') return send(200, 'application/json', JSON.stringify({ data: { __schema: { queryType: { name: 'Query' } } } }));
+      return send(400, 'application/json', '{"errors":[{"message":"POST only"}]}');
+    case '/wp-login.php':
+      return send(200, 'text/html', '<form id="loginform"><input name="log"><input type="password" name="pwd"></form>');
+    default:
+      return send(404, 'text/html; charset=utf-8', page('Page not found', '<h1>Page not found</h1>'));
+  }
+}
+
 /** Start a demo site. Returns { url, close }. */
 export function startDemo(mode = 'bad', port = 0) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       const host = req.headers.host || `127.0.0.1:${server.address().port}`;
-      (mode === 'good' ? goodSite : badSite)(req, res, host);
+      ({ good: goodSite, shop: shopSite }[mode] || badSite)(req, res, host);
     });
     server.listen(port, '127.0.0.1', () => {
       const url = `http://127.0.0.1:${server.address().port}`;
@@ -189,7 +271,7 @@ export function startDemo(mode = 'bad', port = 0) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const mode = process.argv[2] === 'good' ? 'good' : 'bad';
+  const mode = ['good', 'shop'].includes(process.argv[2]) ? process.argv[2] : 'bad';
   const port = Number(process.argv[3] || 4400);
   startDemo(mode, port).then(({ url }) => {
     console.log(`Demo "${mode}" site running at ${url}`);

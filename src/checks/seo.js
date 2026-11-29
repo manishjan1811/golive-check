@@ -256,7 +256,8 @@ export async function run(ctx, add) {
 
   // 10. Content visible without JavaScript
   const rootEmpty = /<div[^>]+id=["'](root|app|__next|__nuxt|svelte)["'][^>]*>\s*<\/div>/i.test(page.text);
-  const spa = doc.text.length < 150 && (rootEmpty || doc.scripts.some((s) => s.attrs.src));
+  const spaFramework = ['Vite', 'Angular', 'Next.js', 'Nuxt', 'SvelteKit', 'Gatsby'].includes(ctx.site?.framework);
+  const spa = doc.text.length < 150 && (rootEmpty || (spaFramework && doc.scripts.some((s) => s.attrs.src)));
   add({
     id: 'seo.content',
     title: 'Text in the HTML',
