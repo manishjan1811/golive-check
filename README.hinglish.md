@@ -124,7 +124,7 @@ Har problem ko teen me se ek rang milta hai:
 
 ## 🔍 Kya kya check hota hai
 
-18 groups me 110 se zyada checks. Har check batata hai kya mila, kyun zaroori hai, aur kaise fix karein.
+19 groups me 140 se zyada checks. Har check batata hai kya mila, kyun zaroori hai, aur kaise fix karein.
 
 Pehle GoLive Check pehchanta hai ki site kis type ki hai, aur us type ke zaroori checks jod deta hai:
 
@@ -139,19 +139,20 @@ Pehle GoLive Check pehchanta hai ki site kis type ki hai, aur us type ke zaroori
 | Group | Kya dekhta hai |
 |---|---|
 | 🔒 **HTTPS & domain** | HTTPS chalta hai, certificate valid hai aur expire nahi ho raha, purana TLS 1.0 / 1.1 band hai, `http://` se `https://` pe jaata hai, `www` aur bina-`www` dono chalte hain, page pe koi `http://` file nahi |
-| 📧 **Email & domain** | SPF, DMARC aur DKIM (taaki tumhare mail spam me na jaayein aur koi nakli mail na bhej sake), CAA, domain renewal date, deleted service ki taraf point karte subdomains (subdomain takeover) |
+| 📧 **Email & domain** | SPF, DMARC aur DKIM (taaki tumhare mail spam me na jaayein aur koi nakli mail na bhej sake), CAA, domain renewal date, deleted service ki taraf point karte subdomains (subdomain takeover, lagbhag 30 services; GitHub Pages, Heroku aur Vercel jaise platforms pe, jahan ye case pe depend karta hai, andaaza lagane ki jagah "please verify" bolta hai) |
 | 🛡 **Security settings** | HSTS (do baar bheja ho tab bhi), Content-Security-Policy (saari policies ek saath grade hoti hain: `unsafe-inline`, wildcards, nonces, hashes, `strict-dynamic`, `object-src`, aur `base-uri` / `form-action` tips), clickjacking, nosniff, Referrer-Policy (unsafe values fail; set na ho to sirf note, kyunki browsers ka default safe hai), Permissions-Policy (note), cookie flags (Secure, HttpOnly, sahi SameSite, bina Secure ke `SameSite=None`, `__Host-` / `__Secure-` rules, har subdomain ke saath share hone wali cookies), CORS, software versions, debug headers (Symfony profiler, ChromeLogger logs, andar ke server naam), kisi bhi error jawab me debug pages aur database error messages (MySQL, PostgreSQL, Oracle, SQL Server, Tomcat), plain `http://` pe password prompts (Basic / Digest), `security.txt`, aisa server software jise ab security fixes nahi milte (purana PHP, Apache 2.2) |
 | 🔑 **Keys & code** | HTML, JavaScript aur source maps me secret keys (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, PayPal / Braintree, Facebook aur Google OAuth tokens, Teams webhooks, private keys aur bhi), secret naam wali `VITE_` / `NEXT_PUBLIC_` settings, public source maps, development builds, `localhost` addresses, purani libraries aur OSV database se unke known CVEs (jQuery, Bootstrap, AngularJS, DOMPurify, aur jsDelivr, unpkg ya cdnjs ka koi bhi versioned package), risky third-party scripts (polyfill.io aur uske saathi CDNs bootcdn, bootcss aur staticfile, bina integrity check ki CDN files) |
 | 📂 **Leaked files** | 42 risky files: `.env`, `.git`, `.svn`, `.hg`, `.bzr`, `CVS`, database dumps, site backups, `wp-config.php` / Joomla / Magento config ki copies, `.htaccess`, `nginx.conf`, `Dockerfile`, logs, `phpinfo`, editor settings. Folder listings (har us folder me jahan se page files load karta hai aur unke upar wale folders me, crawler ke padhe har page pe, aur public storage bucket listings). Pages, API jawabon aur har error jawab me server ke poore paths (`/var/www/html/…`, `C:\inetpub\…`) (leaked file ke andar ke paths us file ki finding ka hissa hain) |
+| 🗝 **Exposed configs & setup pages** | nuclei-templates se bane lagbhag 130 aur GET-only probes: password aur config files (`.git-credentials`, `terraform.tfstate`, `.aws/config`, `appsettings.json`…), tumhare stack ke debug pages (Spring actuators, Laravel, WordPress, GraphQL tools, Next/Vite), aur adhoore installers jinhe koi bhi poora karke admin ban sakta hai. Default me zyada se zyada 60 requests, tumhare stack ke hisaab se chuni hui (`--exposures full` sab ke liye, `off` kuch nahi) |
 | 🚪 **Admin & API doors** | phpMyAdmin, Adminer, Spring Boot actuator, Laravel Telescope, debug consoles, Swagger / OpenAPI docs, GraphQL introspection, login pe redirect ke saath bheje gaye admin pages, aise addresses pe admin logins jo har bot sabse pehle try karta hai (`/admin`, `/wp-login.php`, `/api/auth/admin/login`…), GET se, public API docs me, site ke code me, ya home page ke link se milte hain (normal customer login sirf note hota hai, use bachane ki tips ke saath). Adhoore setup pages, jahan koi bhi pehla admin bana sakta hai (Ghost, Metabase, Strapi, Joomla). Default account ke saath aane wale products (Grafana, Jenkins, Tomcat Manager, MinIO, SonarQube, RabbitMQ), khula Supabase Studio aur PocketBase admin. Ye kabhi login try nahi karta |
 | 🔌 **API endpoints** | Site jo APIs use karti hai unhe dhundhta hai (JavaScript me, aur `--browser` ke saath page ki asli calls), phir unke padosi naam try karta hai (`/api/config` mila to `/api/secrets`, `/api/env`, `/api/debug`…). API ke jawabon me secrets aur passwords, API aur error jawabon me password hashes (bcrypt, crypt, Argon2), khula database (database ka address uske password ke saath, ya public `config.json` jaisi database settings, page me, uski JavaScript me ya kisi API jawab me), logon ke email addresses ki lists, AI agents ke khule MCP servers, public `/metrics` aur galat CORS batata hai. Sirf GET requests (bas "Ye kya bhejta hai" wala ek MCP handshake alag hai), aur aise endpoints kabhi nahi jinke naam se lage ki wo data badalte hain (`delete`, `pay`, `spawn`, `logout`…) |
 | 🧩 **CMS & plugins** | WordPress core, plugin aur theme versions (wordpress.org se compare), dikhte usernames, `xmlrpc.php`, khula setup page; Joomla, Drupal aur Magento ke version leaks |
 | 💳 **Payments & policies** | Live site pe test payment keys ya sandbox (Stripe, Razorpay, PayPal, Cashfree, PhonePe, Paytm, PayU), refund / shipping / terms / contact pages, price ke saath Product data |
 | 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, HTML me text, h1, alt text, asli 404 page, bacha hua "Lorem ipsum", structured data |
-| 🕸 **All pages** | Sitemap aur links se 25 pages tak padhta hai (safely: robots.txt maanta hai, logout, delete ya add-to-cart links kabhi nahi kholta). Site ke andar aur dusri sites ke broken links, redirect se hokar jaate links, missing ya repeat titles aur descriptions, har page pe h1, sitemap me noindex pages, canonical, http:// files, alt text, sitemap ke toote addresses, aur deleted cloud storage ya sites ke links jinhe koi bhi claim kar sakta hai (broken link hijacking). Single-page apps `--browser` ke saath browser ke dikhe links se crawl hote hain |
+| 🕸 **All pages** | Sitemap aur links se 25 pages tak padhta hai. Ek hi template se bane pages (blog posts, products) pehle 3-3 karke padhe jaate hain, taaki har tarah ke page ki baari aaye (safely: robots.txt maanta hai, uske Allow rules bhi, logout, delete ya add-to-cart links kabhi nahi kholta). Site ke andar aur dusri sites ke broken links, redirect se hokar jaate links, missing ya repeat titles aur descriptions, har page pe h1, sitemap me noindex pages, canonical, http:// files, alt text, sitemap ke toote addresses, aur deleted cloud storage ya sites ke links jinhe koi bhi claim kar sakta hai (broken link hijacking). Single-page apps `--browser` ke saath browser ke dikhe links se crawl hote hain |
 | 🧭 **Check kitna poora hua** | Batata hai jab firewall ya bot check (Cloudflare, Akamai, Imperva, Sucuri, AWS WAF), rate limits ya timeouts beech me aaye, taaki kam problems wali list ko saaf site na samjha jaaye. Site "too many requests" bole to GoLive Check dheere hoke ek baar dobara try karta hai |
 | ⚡ **Speed** | Server response time, HTML size, 300 KB se badi images, bina width / height ya lazy loading wali images, page rokne wali scripts, browser caching, HTTP/2 aur HTTP/3, font display, third-party scripts, compression, JavaScript size. `--psi` ke saath Google PageSpeed score aur Core Web Vitals |
-| ♿ **Accessibility** | Zoom block na ho, form fields ke labels, buttons aur links ke naam, headings ka order; `--browser` ke saath text contrast |
+| ♿ **Accessibility** | Zoom block na ho, form fields ke labels, buttons aur links ke naam, headings ka order; `--browser` ke saath text contrast. Jahan check karne ko kuch hai hi nahi (koi form, image ya heading nahi), wo check skip hota hai, pass nahi gina jaata |
 | 📱 **Real browser** (`--browser`) | JavaScript errors, load na hone wali files, Core Web Vitals, phone pe side scroll, page weight, consent se pehle tracking cookies, phone screenshot |
 | 🍪 **Privacy & consent** | Privacy policy link, consent se pehle chalne wale trackers (Google Analytics, Meta Pixel, Clarity, Hotjar…), India DPDP notice basics, privacy-friendly YouTube embeds |
 | 🌐 **Language & RTL** | `lang` set hai aur text se match karta hai, Arabic, Urdu aur Hebrew ke liye `dir="rtl"`, UTF-8, `hreflang` links |
@@ -407,12 +408,14 @@ Checks
   --psi                  Also get Google PageSpeed scores (needs a free API key)
   --psi-key <key>        PageSpeed API key (or the PAGESPEED_API_KEY variable)
   --pages <number>       Pages to read for All pages and Speed (default 25, 0 = home page)
-  --only <groups>        https, domain, security, code, files, doors, api, cms, payments,
+  --only <groups>        https, domain, security, code, files, doors, exposures, api, cms, payments,
                          seo, pages, speed, browser, a11y, privacy, language, backend,
                          quality
   --offline              No outside services (osv.dev, rdap.org, wordpress.org, public
                          DNS, links to other sites, PageSpeed)
   --max-js <number>      JavaScript files to read (default 40)
+  --exposures <mode>     Extra config/debug/installer probes: default (at most 60, picked
+                         for your stack), full (about 180) or off
   --timeout <seconds>    Per request (default 15)
   --dns <servers>        DNS for the email checks (default 1.1.1.1,8.8.8.8; "system" = yours)
   --insecure             Keep going with a broken certificate
@@ -438,7 +441,7 @@ Reports
 
 **Exit codes:** `0` `--fail-on` level pe kuch nahi mila, `1` problems mili, `2` chal nahi paaya.
 
-**Ye kya bhejta hai:** lagbhag sab kuch GET ya HEAD request hai. POST requests sirf ye hain: `/mcp` aur `/api/mcp` pe ek MCP handshake (`initialize`, koi tool call nahi), zyada se zyada 5 GraphQL addresses pe ek read-only schema sawaal (pehle GET se, aur POST sirf tab jab server GET mana kar de), aur mili hui libraries ki list osv.dev ko. Ye kabhi login nahi karta aur kabhi attack payload nahi bhejta. Baaki: 25 tak page loads (`--pages`), site ki API paths aur unke padosi naamon pe lagbhag 30 GET requests, `--browser` ke saath Chrome me ek poora page load (page ki apni third-party scripts samet), mili hui JavaScript libraries ke naam aur versions osv.dev ko, links kahan jaate hain ye dekhne ke liye HEAD requests (dusri sites pe zyada se zyada 30), site ki apni JavaScript (lazy chunks bhi, `--max-js` tak), known files, folders, login aur admin pages ke liye lagbhag 90 chhoti requests, email records ke liye DNS lookups (1.1.1.1 aur 8.8.8.8 se, taaki abhi joda record turant dikhe), rdap.org pe ek renewal-date lookup, WordPress sites ke liye api.wordpress.org pe version lookups, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
+**Ye kya bhejta hai:** lagbhag sab kuch GET ya HEAD request hai. POST requests sirf ye hain: `/mcp` aur `/api/mcp` pe ek MCP handshake (`initialize`, koi tool call nahi), zyada se zyada 5 GraphQL addresses pe ek read-only schema sawaal (pehle GET se, aur POST sirf tab jab server GET mana kar de), aur mili hui libraries ki list osv.dev ko. Ye kabhi login nahi karta aur kabhi attack payload nahi bhejta. Baaki: 25 tak page loads (`--pages`), site ki API paths aur unke padosi naamon pe lagbhag 30 GET requests, `--browser` ke saath Chrome me ek poora page load (page ki apni third-party scripts samet), mili hui JavaScript libraries ke naam aur versions osv.dev ko, links kahan jaate hain ye dekhne ke liye HEAD requests (dusri sites pe zyada se zyada 30), site ki apni JavaScript (lazy chunks bhi, `--max-js` tak), known files, folders, login aur admin pages ke liye lagbhag 90 chhoti requests, exposures pack ke liye 60 tak aur (`--exposures full`: lagbhag 180, `off`: kuch nahi), email records ke liye DNS lookups (1.1.1.1 aur 8.8.8.8 se, taaki abhi joda record turant dikhe), rdap.org pe ek renewal-date lookup, WordPress sites ke liye api.wordpress.org pe version lookups, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
 
 **Clone karke chalao:**
 
@@ -446,7 +449,7 @@ Reports
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 58 tests, kuch install nahi karna
+npm test                       # 128 tests, kuch install nahi karna
 node demo/server.js bad 4400   # galtiyon se bhara local web app, safely try karne ke liye
 node demo/server.js shop 4401  # galtiyon se bhari local WordPress shop
 ```

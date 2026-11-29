@@ -1,7 +1,8 @@
 # Third-party notices
 
-GoLive Check is released under the MIT License (see `LICENSE`). A few detection patterns are
-adapted from the open-source projects below. Only patterns and ideas were used: no code was copied.
+GoLive Check is released under the MIT License (see `LICENSE`). A few detection patterns, and a
+converted subset of nuclei-templates (as data), are adapted from the open-source projects below.
+No program code was copied.
 
 ## OWASP ZAP add-ons (zaproxy/zap-extensions)
 
@@ -23,9 +24,15 @@ adapted from the open-source projects below. Only patterns and ideas were used: 
 - Source: https://github.com/projectdiscovery/nuclei-templates
 - Copyright (c) 2025 ProjectDiscovery, Inc.
 - License: MIT (full text below)
-- Used in: `src/checks/doors.js`, the product signatures in `PANELS` (setup pages and admin panels),
-  adapted from `http/exposed-panels` and `http/misconfiguration/installer`. GoLive Check only reads
-  these pages with GET and never tries to log in.
+- Used in:
+  - `src/checks/doors.js`: the product signatures in `PANELS` (setup pages and admin panels),
+    adapted from `http/exposed-panels` and `http/misconfiguration/installer`. GoLive Check only
+    reads these pages with GET and never tries to log in.
+  - `src/checks/domain.js` and `src/crawl.js`: subdomain-takeover and dead-storage fingerprints,
+    adapted from `http/takeovers` and `dns/`.
+  - `data/exposures.json`: about 130 GET-only probes converted from `http/exposures`,
+    `http/misconfiguration` and `http/exposed-panels` by `scripts/build-exposures.mjs`. Each probe
+    keeps the path of the template it came from (`src`). See `data/NOTICE-nuclei-templates.md`.
 
 ## Ideas only (no code or patterns copied)
 

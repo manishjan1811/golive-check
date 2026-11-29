@@ -23,9 +23,9 @@ import * as privacy from './checks/privacy.js';
 import * as language from './checks/language.js';
 import * as backend from './checks/backend.js';
 import * as quality from './checks/quality.js';
+import * as exposures from './checks/exposures.js';
 
-const MODULES = [https, domain, security, code, files, doors, apis, cms, payments, seo, pages, speed, browser, a11y, privacy, language, backend, quality];
-MODULES.splice(MODULES.indexOf(doors) + 1, 0, await import('./checks/exposures.js')); // exposures pack (data/exposures.json)
+const MODULES = [https, domain, security, code, files, doors, exposures, apis, cms, payments, seo, pages, speed, browser, a11y, privacy, language, backend, quality];
 export const GROUPS = MODULES.map((m) => m.group);
 
 export class ScanError extends Error {}
