@@ -9,6 +9,7 @@ import * as domain from '../src/checks/domain.js';
 import { claimableService, robotsRules, robotsAllowed, templateGroup, templateLabel, crawl } from '../src/crawl.js';
 import { createClient } from '../src/http.js';
 import { scan, summarize } from '../src/scan.js';
+import { findChrome, browserSupported, launch, inspectPage } from '../src/browser.js';
 
 // ---------- fake DNS and a fake HTTP client ----------
 const fail = (code) => Promise.reject(Object.assign(new Error(code), { code }));
@@ -375,3 +376,51 @@ test('a11y: no form fields, no buttons or links, no headings are skipped, not pa
   }
 });
 
+// ---------- 4. our page script runs in an isolated world ----------
+const chrome = findChrome();
+const canBrowse = !!chrome && browserSupported();
+
+const HOSTILE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Hostile page</title>
+<script>
+  JSON.stringify = function () { return '"hacked"'; };
+  Array.prototype.map = function () { return []; };
+  Array.prototype.filter = function () { return []; };
+  window.getComputedStyle = function () { return { visibility: 'hidden', display: 'none', opacity: '0' }; };
+  document.querySelectorAll = function () { return []; };
+</script>
+</head><body style="margin:0;background:#fff">
+<h1>Shop</h1><h3>Skipped a level</h3>
+<p style="color:#d0d0d0">Pale grey words that are hard to read</p>
+<form><input name="email" placeholder="Email"></form>
+<button class="icon"><svg width="10" height="10"></svg></button>
+<a href="/about">About us</a>
+</body></html>`;
+
+test('the page script runs in an isolated world, so page overrides cannot change results', { skip: !canBrowse && 'no Chrome or no WebSocket' }, async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(req.url === '/' ? 200 : 404, { 'content-type': 'text/html' });
+    res.end(req.url === '/' ? HOSTILE : '');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const b = await launch(chrome);
+  try {
+    const out = await inspectPage(b.cdp, url, { timeout: 15000, screenshot: false });
+    const i = out.inspect;
+    assert.equal(typeof i, 'object', 'JSON.stringify in the page did not reach us');
+    assert.equal(i.title, 'Hostile page');
+    assert.deepEqual(i.a11y.unlabeled, ['input[name=email] (placeholder only: "Email")']);
+    assert.deepEqual(i.a11y.unnamedButtons, ['button.icon']);
+    assert.deepEqual(i.a11y.counts, { fields: 1, buttons: 1, links: 1 });
+    assert.deepEqual(i.a11y.headings, [1, 3]);
+    assert.ok(i.a11y.lowContrast.some((x) => /Pale grey words/.test(x.text)));
+    assert.ok(i.links.some((l) => l.endsWith('/about')));
+    // The vitals are read from the page's own world, as numbers
+    assert.equal(typeof i.vitals?.lcp, 'number');
+    assert.equal(typeof i.vitals?.cls, 'number');
+  } finally {
+    await b.close();
+    await new Promise((res) => server.close(res));
+  }
+});
