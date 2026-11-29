@@ -1,0 +1,40 @@
+name: 'GoLive Check'
+description: 'Check a website before it goes live: HTTPS, security headers, leaked files, keys in JavaScript, SEO, privacy and RTL.'
+author: 'Manish Jangra'
+branding:
+  icon: 'check-circle'
+  color: 'purple'
+inputs:
+  url:
+    description: 'The website to check, for example https://example.com'
+    required: true
+  fail-on:
+    description: 'Fail the job when a problem at this level or worse is found: critical, high, medium, low or none'
+    required: false
+    default: 'high'
+  deep:
+    description: 'Also test the Supabase / Firebase rules found in the site code (read-only)'
+    required: false
+    default: 'false'
+  report:
+    description: 'Where to save the HTML report'
+    required: false
+    default: 'golive-report.html'
+  prepared-by:
+    description: 'Name shown on the HTML report'
+    required: false
+    default: ''
+outputs:
+  score:
+    description: 'Launch score from 0 to 100'
+  verdict:
+    description: 'ready, almost or not-ready'
+  must-fix:
+    description: 'Number of must-fix problems'
+  should-fix:
+    description: 'Number of should-fix problems'
+  report:
+    description: 'Path of the saved HTML report'
+runs:
+  using: 'node24'
+  main: 'action/index.js'

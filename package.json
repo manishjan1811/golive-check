@@ -1,0 +1,46 @@
+{
+  "name": "golive-check",
+  "version": "1.0.0",
+  "description": "Check a website before it goes live: HTTPS, security headers, leaked files, keys in JavaScript, SEO, privacy (India DPDP) and RTL. One command, zero dependencies.",
+  "type": "module",
+  "bin": {
+    "golive-check": "bin/golive-check.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "action",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "demo": "node demo/server.js"
+  },
+  "keywords": [
+    "security",
+    "seo",
+    "launch",
+    "checklist",
+    "security-headers",
+    "secrets",
+    "supabase",
+    "firebase",
+    "dpdp",
+    "rtl",
+    "github-action",
+    "cli"
+  ],
+  "author": "Manish Jangra (https://manishjangra.life)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/manishjan1811/golive-check.git"
+  },
+  "homepage": "https://github.com/manishjan1811/golive-check#readme",
+  "bugs": "https://github.com/manishjan1811/golive-check/issues"
+}

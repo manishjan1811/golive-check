@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="GoLive Check: website live karne se pehle check karo">
+  <rect x="0.5" y="0.5" width="1279" height="359" rx="20" fill="#141415" stroke="rgba(237,237,237,0.10)"/>
+  <rect x="72" y="80" width="64" height="64" rx="16" fill="#232325" stroke="rgba(237,237,237,0.10)"/>
+  <circle cx="104" cy="112" r="15" fill="none" stroke="#a371f7" stroke-width="3"/>
+  <path d="M97 112.5 l5 5 l9.5 -10" fill="none" stroke="#a371f7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="160" y="131" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="52" font-weight="600" fill="#ededed">golive<tspan fill="#a371f7">.</tspan>check</text>
+  <text x="72" y="200" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="28" fill="#ededed">Website live karne se pehle check karo</text>
+  <text x="72" y="238" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="24" fill="#a1a1a6">Security, leaked keys, SEO, privacy aur RTL</text>
+  <rect x="72" y="270" width="122" height="36" rx="18" fill="#1c1c1e" stroke="rgba(237,237,237,0.10)"/>
+  <text x="133" y="294" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" fill="#a1a1a6">Ek command</text>
+  <rect x="202" y="270" width="216" height="36" rx="18" fill="#1c1c1e" stroke="rgba(237,237,237,0.10)"/>
+  <text x="310" y="294" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" fill="#a1a1a6">Client ke liye report</text>
+  <rect x="426" y="270" width="147" height="36" rx="18" fill="#1c1c1e" stroke="rgba(237,237,237,0.10)"/>
+  <text x="500" y="294" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" fill="#a1a1a6">GitHub Action</text>
+  <rect x="728" y="32" width="480" height="296" rx="14" fill="#0b0b0c" stroke="rgba(237,237,237,0.10)"/>
+  <text x="752" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededed">Launch report</text>
+  <text x="1184" y="68" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" fill="#85858b">example.com</text>
+  <line x1="729" y1="88" x2="1207" y2="88" stroke="rgba(237,237,237,0.08)"/>
+  <text x="752" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="44" font-weight="500" fill="#d29922">94<tspan font-size="17" fill="#85858b" dx="2">/100</tspan></text>
+  <text x="864" y="122" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" fill="#d29922">Almost ready</text>
+  <text x="864" y="144" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#a1a1a6">0 must fix · 2 should fix</text>
+  <text x="752" y="185" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#a1a1a6">HTTPS &amp; domain</text>
+  <circle cx="912" cy="180" r="5" fill="#3fb950"/>
+  <circle cx="928" cy="180" r="5" fill="#3fb950"/>
+  <circle cx="944" cy="180" r="5" fill="#3fb950"/>
+  <circle cx="960" cy="180" r="5" fill="#3fb950"/>
+  <circle cx="976" cy="180" r="5" fill="#3fb950"/>
+  <circle cx="992" cy="180" r="5" fill="#d29922"/>
+  <circle cx="1008" cy="180" r="5" fill="#3fb950"/>
+  <text x="752" y="205" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#a1a1a6">Security settings</text>
+  <circle cx="912" cy="200" r="5" fill="#3fb950"/>
+  <circle cx="928" cy="200" r="5" fill="#d29922"/>
+  <circle cx="944" cy="200" r="5" fill="#3fb950"/>
+  <circle cx="960" cy="200" r="5" fill="#3fb950"/>
+  <circle cx="976" cy="200" r="5" fill="#3fb950"/>
+  <circle cx="992" cy="200" r="5" fill="#3fb950"/>
+  <circle cx="1008" cy="200" r="5" fill="#3fb950"/>
+  <circle cx="1024" cy="200" r="5" fill="#3fb950"/>
+  <circle cx="1040" cy="200" r="5" fill="#3fb950"/>
+  <circle cx="1056" cy="200" r="5" fill="#85858b"/>
+  <text x="752" y="225" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#a1a1a6">Keys &amp; code</text>
+  <circle cx="912" cy="220" r="5" fill="#3fb950"/>
+  <circle cx="928" cy="220" r="5" fill="#3fb950"/>
+  <circle cx="944" cy="220" r="5" fill="#3fb950"/>
+  <circle cx="960" cy="220" r="5" fill="#3fb950"/>
+  <circle cx="976" cy="220" r="5" fill="#3fb950"/>
+  <text x="752" y="245" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#a1a1a6">Leaked files</text>
+  <circle cx="912" cy="240" r="5" fill="#3fb950"/>
+  <circle cx="928" cy="240" r="5" fill="#3fb950"/>
+  <text x="752" y="265" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#a1a1a6">SEO &amp; sharing</text>
+  <circle cx="912" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="928" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="944" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="960" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="976" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="992" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="1008" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="1024" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="1040" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="1056" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="1072" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="1088" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="1104" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="1120" cy="260" r="5" fill="#3fb950"/>
+  <circle cx="1136" cy="260" r="4.25" fill="none" stroke="rgba(237,237,237,0.22)" stroke-width="1.5"/>
+  <text x="752" y="285" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#a1a1a6">Privacy &amp; consent</text>
+  <circle cx="912" cy="280" r="5" fill="#85858b"/>
+  <circle cx="928" cy="280" r="5" fill="#3fb950"/>
+  <circle cx="944" cy="280" r="5" fill="#3fb950"/>
+  <circle cx="960" cy="280" r="4.25" fill="none" stroke="rgba(237,237,237,0.22)" stroke-width="1.5"/>
+  <text x="752" y="305" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#a1a1a6">Language &amp; RTL</text>
+  <circle cx="912" cy="300" r="5" fill="#3fb950"/>
+  <circle cx="928" cy="300" r="5" fill="#3fb950"/>
+  <circle cx="944" cy="300" r="4.25" fill="none" stroke="rgba(237,237,237,0.22)" stroke-width="1.5"/>
+  <circle cx="960" cy="300" r="4.25" fill="none" stroke="rgba(237,237,237,0.22)" stroke-width="1.5"/>
+</svg>

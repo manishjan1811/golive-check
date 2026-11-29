@@ -1,0 +1,337 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
+  <img alt="GoLive Check: check your website before it goes live. Security, leaked keys, SEO, privacy and RTL" src="assets/banner-light.svg" width="100%">
+</picture>
+
+<p align="center">
+  <img alt="Node.js 20 or newer" src="https://img.shields.io/badge/Node.js-20%2B-8250df">
+  <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-8250df">
+  <img alt="GitHub Action" src="https://img.shields.io/badge/GitHub-Action-1f6feb">
+  <a href="https://github.com/manishjan1811/golive-check/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/manishjan1811/golive-check/actions/workflows/test.yml/badge.svg"></a>
+  <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-1f6feb">
+</p>
+
+<p align="center">
+  <b>English</b> &nbsp;·&nbsp; <a href="README.hinglish.md">Hinglish me padho</a>
+</p>
+
+<p align="center">
+  <a href="#-what-is-golive-check">What is it</a> &nbsp;·&nbsp;
+  <a href="#-check-a-website">Check a website</a> &nbsp;·&nbsp;
+  <a href="#-understand-the-report">The report</a> &nbsp;·&nbsp;
+  <a href="#-what-it-checks">What it checks</a> &nbsp;·&nbsp;
+  <a href="#-use-it-in-github-actions">GitHub Action</a> &nbsp;·&nbsp;
+  <a href="#-problems-and-fixes">Problems</a>
+</p>
+
+> [!CAUTION]
+> **Only check websites you own, or where you have written permission.**
+> GoLive Check only reads public pages, but it also asks for private files like `/.env`, and `--deep` talks to the site's database.
+
+<br>
+
+## 🚀 What is GoLive Check?
+
+One command that checks a website **before you launch it** or hand it to a client.
+It looks at the site the way a stranger, Google and an attacker would, and tells you what to fix, in plain words.
+
+- 🔑 **Catches the mistakes that hurt:** a public `.env` file, a Stripe or Supabase secret key inside the JavaScript, a `noindex` left over from staging, a missing privacy policy
+- 📄 **Gives you a report for your client:** one HTML file with a score, a clear list of what to fix and why
+- 🧩 **Gives copy-paste fixes for your host:** Vercel, Netlify, Cloudflare, nginx, Apache or LiteSpeed (Hostinger), Next.js and Express
+- 🇮🇳 **Ready for India and the Gulf:** DPDP privacy notice hints, and right-to-left checks for Arabic and Urdu sites
+- 🤖 **Runs in GitHub Actions** on every deploy, with zero dependencies
+
+![GoLive Check in the Terminal, checking a demo site that has mistakes on purpose](screenshots/terminal.png)
+
+<br>
+
+---
+
+<br>
+
+## 🏁 Check a website
+
+### Before you start
+
+You only need **Node.js 20 or newer**. Check it in the Terminal:
+
+```bash
+node -v
+```
+
+> You should see `v20` or a bigger number. If you see an error, install the **LTS** version from [nodejs.org](https://nodejs.org), then open a new Terminal.
+
+### Step 1 · Open the Terminal
+
+- **Mac:** press <kbd>Cmd</kbd> + <kbd>Space</kbd>, type **Terminal**, press <kbd>Enter</kbd>
+- **Windows:** open the Start menu, type **PowerShell**, press <kbd>Enter</kbd>
+
+### Step 2 · Run one command
+
+Put your website in place of `example.com`:
+
+```bash
+npx github:manishjan1811/golive-check example.com
+```
+
+The first time, npx asks `Ok to proceed? (y)`. Press <kbd>y</kbd> and <kbd>Enter</kbd>.
+
+> You should see each group being checked, and at the end a line like **Launch score 94/100 · Almost ready**.
+
+### Step 3 · Open the report
+
+The check saves a file called `golive-report-example.com.html` in the folder where you ran it.
+Double-click it to open it in your browser. You can send this file to your client, or print it as a PDF.
+
+> [!TIP]
+> Check the **staging** site before launch, and the **live** site again right after launch. Many mistakes (a staging `noindex`, a test address in the sitemap) only show up on the live domain.
+
+<br>
+
+---
+
+<br>
+
+## 📄 Understand the report
+
+![The HTML report: score, verdict and the preflight lights for each group](screenshots/report.png)
+
+Every problem gets one of three colours:
+
+| | Colour | What it means | Examples |
+|:-:|---|---|---|
+| 🔴 | **Must fix** | Stop. Fix it before the launch | A secret key in the JavaScript, a public `.env`, `noindex` on the live site |
+| 🟡 | **Should fix** | Fix it this week | No Content-Security-Policy, no viewport tag, trackers before consent |
+| ⚪ | **Nice to have** | Small improvements | No favicon, no `security.txt`, images without alt text |
+| 🟢 | **Passed** | All good | |
+
+- **Launch score (0 to 100):** more passed checks means a higher score. Serious checks count more. The score stays at **49 or below** while a critical problem is open, so a good number can never hide a leaked key.
+- **Verdict:** `Not ready yet` (must-fix items are open), `Almost ready` (only should-fix items), or `Ready to go live`.
+- **Copy-paste header fix:** if security headers are missing, the report gives the exact lines for your host, for example a `vercel.json` block or a `.htaccess` block. The Content-Security-Policy in it is built from the files your page really loads.
+- **Your name on the report:** add `--prepared-by "Your Agency"` and it appears at the top.
+
+<br>
+
+---
+
+<br>
+
+## 🔍 What it checks
+
+About 45 checks in 7 groups. Each one says what it found, why it matters, and how to fix it.
+
+| Group | What it looks for |
+|---|---|
+| 🔒 **HTTPS & domain** | HTTPS works, certificate is valid and not expiring, `http://` moves to `https://`, `www` and non-`www` both work, no `http://` files on the page |
+| 🛡 **Security settings** | HSTS, Content-Security-Policy, clickjacking, nosniff, Referrer-Policy, Permissions-Policy, cookie flags, CORS, software versions, debug pages, `security.txt` |
+| 🔑 **Keys & code** | Secret keys in the HTML, the JavaScript and source maps (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys and more), `VITE_` / `NEXT_PUBLIC_` settings with secret names, public source maps, development builds, `localhost` addresses |
+| 📂 **Leaked files** | 28 risky files: `.env`, `.git`, database dumps, site backups, `wp-config.php` copies, logs, `phpinfo`, editor settings, plus folder listings |
+| 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, text in the HTML, h1, alt text, real 404 page, "Lorem ipsum" left behind, structured data, compression, JavaScript size |
+| 🍪 **Privacy & consent** | Privacy policy link, trackers that start before consent (Google Analytics, Meta Pixel, Clarity, Hotjar…), India DPDP notice basics, privacy-friendly YouTube embeds |
+| 🌐 **Language & RTL** | `lang` is set and matches the text, `dir="rtl"` for Arabic, Urdu and Hebrew, UTF-8, `hreflang` links |
+
+> [!NOTE]
+> The DPDP check reads your privacy page and looks for three things the DPDP Act and Rules ask for: how to withdraw consent, who to contact about personal data, and how to complain to the Data Protection Board. These duties apply from May 2027. It is a hint list, **not legal advice**.
+
+<br>
+
+---
+
+<br>
+
+## 🔬 Deep check: Supabase and Firebase
+
+Many new apps use Supabase or Firebase straight from the browser. The public key is fine, **but only if your database rules block strangers.** Add `--deep` to test that:
+
+```bash
+npx github:manishjan1811/golive-check example.com --deep
+```
+
+It uses only the public key found in the site's own code, and it is **read-only**:
+
+| It checks | How |
+|---|---|
+| Tables anyone can read (RLS off) | Asks Supabase to **count** rows (`HEAD` with `Prefer: count=exact`). It never downloads a row |
+| Sign-up without email confirmation | Reads the public auth settings |
+| Storage buckets anyone can list | Asks for a list of at most 1 file |
+| Firebase Realtime Database and Storage | Asks for top-level keys only (`shallow=true`) and a list of at most 1 file |
+
+It never writes anything and never calls your database functions. Table names come from `.from("table")` calls in the JavaScript.
+
+> [!IMPORTANT]
+> Use `--deep` only on **your own** project or with written permission: it sends requests to the database, not just to the website.
+
+<br>
+
+---
+
+<br>
+
+## 🤖 Use it in GitHub Actions
+
+Check your site after every deploy, or once a week. Save this as `.github/workflows/golive.yml`:
+
+```yaml
+name: GoLive Check
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1' # every Monday
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: manishjan1811/golive-check@v1
+        with:
+          url: https://example.com
+          fail-on: high
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: golive-report
+          path: golive-report.html
+```
+
+The job summary shows the score and the must-fix list, and each problem appears as an annotation.
+
+| Input | Default | What it does |
+|---|---|---|
+| `url` | (required) | The website to check |
+| `fail-on` | `high` | Fail the job at this level or worse: `critical`, `high`, `medium`, `low` or `none` |
+| `deep` | `false` | Also run the Supabase / Firebase deep check |
+| `report` | `golive-report.html` | Where to save the HTML report |
+| `prepared-by` | | Name shown on the report |
+
+Outputs: `score`, `verdict` (`ready`, `almost` or `not-ready`), `must-fix`, `should-fix` and `report`.
+
+<br>
+
+---
+
+<br>
+
+## 🧯 Problems and fixes
+
+<details>
+<summary><b>"npx: command not found" or "node: command not found"</b></summary>
+<br>
+
+Node.js is not installed, or the Terminal was open before you installed it.
+Install the **LTS** version from [nodejs.org](https://nodejs.org), close the Terminal, open a new one and try again.
+
+</details>
+
+<details>
+<summary><b>"Could not open … certificate"</b></summary>
+<br>
+
+The site's SSL certificate is broken, so browsers block it too. Fix the certificate first.
+To see the other results anyway, add `--insecure`.
+
+</details>
+
+<details>
+<summary><b>"Could not open … timed out" or the site blocks the check</b></summary>
+<br>
+
+Some firewalls (for example a Cloudflare challenge page) block automated tools.
+Try again with a longer time limit: `--timeout 30`. If it is your site, allow the check in the firewall for a few minutes.
+
+</details>
+
+<details>
+<summary><b>My site is a single-page app (React, Vite) and "Text in the HTML" fails</b></summary>
+<br>
+
+That finding is real: the first HTML has almost no text, so link previews and many search tools see an empty page.
+Pre-render your pages (Next.js, Astro, or a pre-render plugin for Vite) to fix it.
+
+</details>
+
+<details>
+<summary><b>Pages behind a login are not checked</b></summary>
+<br>
+
+Right. GoLive Check reads the public home page, its JavaScript and a list of common files. It does not log in, fill forms or attack anything.
+A clean report does not mean the site has no security bugs: logins, payments and APIs need a proper penetration test.
+
+</details>
+
+<details>
+<summary><b>The colours look strange in my terminal</b></summary>
+<br>
+
+Add `--no-color`.
+
+</details>
+
+<br>
+
+---
+
+<br>
+
+## 🧑‍💻 For experts
+
+```text
+golive-check <website> [options]
+
+  --deep                 Also test Supabase / Firebase rules found in the code (read-only)
+  --html <file>          Where to save the HTML report (default golive-report-<site>.html)
+  --no-html              Do not save an HTML report
+  --json <file>          Save every result as JSON ("-" prints JSON to stdout)
+  --md <file>            Save a short Markdown summary (good for PR comments)
+  --fail-on <level>      critical, high (default), medium, low or none
+  --only <groups>        https, security, code, files, seo, privacy, language, backend
+  --prepared-by <name>   Name shown on the HTML report
+  --max-js <number>      JavaScript files to read (default 40)
+  --timeout <seconds>    Per request (default 15)
+  --insecure             Keep going with a broken certificate
+  -q, --quiet            Only the score and the must-fix list
+  --no-color             Turn off colours
+```
+
+**Exit codes:** `0` nothing at the `--fail-on` level, `1` problems found, `2` could not run.
+
+**What it sends:** one page load, its same-site JavaScript (lazy chunks too, up to `--max-js`), about 40 small requests for known files, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
+
+**Run from a clone:**
+
+```bash
+git clone https://github.com/manishjan1811/golive-check.git
+cd golive-check
+node bin/golive-check.js example.com
+npm test                       # 24 tests, no install needed
+node demo/server.js bad 4400   # a local site full of mistakes, to try it safely
+```
+
+<br>
+
+---
+
+<br>
+
+## 🤝 Related tools
+
+| | Project | What it does |
+|:-:|---|---|
+| 🐞 | **[Bugbro](https://github.com/manishjan1811/Bugbro)** | Checks a website for common security problems, with a simple web page that shows every command |
+| 🧰 | **[Vaptools](https://github.com/manishjan1811/Vaptools)** | Installs 49 web-pentest tools with one command |
+| 📚 | **[VAPT_Notes](https://manishjan1811.github.io/vapt-notes/)** | Learn what each finding means, with test steps and fixes. GoLive Check links to it from the report |
+
+If GoLive Check saved a launch, a ⭐ helps others find it.
+
+<br>
+
+---
+
+<br>
+
+<p align="center">
+  Made by <b>Manish Jangra</b>, VAPT analyst (CEH, CRTA) and full-stack developer.
+  <br>
+  Available for web, API and network penetration testing, and full-stack projects: <a href="https://manishjangra.life">manishjangra.life</a>
+  <br><br>
+  Released under the <a href="LICENSE">MIT License</a>
+</p>

@@ -1,0 +1,337 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-hinglish-dark.svg">
+  <img alt="GoLive Check: website live karne se pehle check karo. Security, leaked keys, SEO, privacy aur RTL" src="assets/banner-hinglish-light.svg" width="100%">
+</picture>
+
+<p align="center">
+  <img alt="Node.js 20 ya naya" src="https://img.shields.io/badge/Node.js-20%2B-8250df">
+  <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-8250df">
+  <img alt="GitHub Action" src="https://img.shields.io/badge/GitHub-Action-1f6feb">
+  <a href="https://github.com/manishjan1811/golive-check/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/manishjan1811/golive-check/actions/workflows/test.yml/badge.svg"></a>
+  <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-1f6feb">
+</p>
+
+<p align="center">
+  <a href="README.md">Read in English</a> &nbsp;·&nbsp; <b>Hinglish</b>
+</p>
+
+<p align="center">
+  <a href="#-golive-check-kya-hai">Kya hai</a> &nbsp;·&nbsp;
+  <a href="#-website-check-karo">Check karo</a> &nbsp;·&nbsp;
+  <a href="#-report-kaise-samjhein">Report</a> &nbsp;·&nbsp;
+  <a href="#-kya-kya-check-hota-hai">Kya check hota hai</a> &nbsp;·&nbsp;
+  <a href="#-github-actions-me-chalao">GitHub Action</a> &nbsp;·&nbsp;
+  <a href="#-problems-aur-unke-fix">Problems</a>
+</p>
+
+> [!CAUTION]
+> **Sirf wahi websites check karo jo tumhari hain, ya jinki likhit permission hai.**
+> GoLive Check sirf public pages padhta hai, par `/.env` jaisi private files bhi maangta hai, aur `--deep` site ke database se baat karta hai.
+
+<br>
+
+## 🚀 GoLive Check kya hai?
+
+Ek command, jo website ko **launch karne se pehle** (ya client ko dene se pehle) check karti hai.
+Ye site ko waise dekhta hai jaise ek anjaan visitor, Google aur ek attacker dekhega, aur simple shabdon me batata hai kya fix karna hai.
+
+- 🔑 **Wo galtiyan pakadta hai jo nuksaan karti hain:** public `.env` file, JavaScript ke andar Stripe ya Supabase ki secret key, staging se bacha hua `noindex`, privacy policy ka na hona
+- 📄 **Client ke liye report deta hai:** ek HTML file, jisme score hai, aur saaf list ki kya fix karna hai aur kyun
+- 🧩 **Tumhare host ke hisaab se copy-paste fix:** Vercel, Netlify, Cloudflare, nginx, Apache ya LiteSpeed (Hostinger), Next.js aur Express
+- 🇮🇳 **India aur Gulf ke liye ready:** DPDP privacy notice ke hints, aur Arabic / Urdu sites ke liye right-to-left (RTL) checks
+- 🤖 **GitHub Actions me chalta hai** har deploy pe, zero dependencies ke saath
+
+![Terminal me GoLive Check, ek demo site check karte hue jisme jaan-boojh ke galtiyan hain](screenshots/terminal.png)
+
+<br>
+
+---
+
+<br>
+
+## 🏁 Website check karo
+
+### Shuru karne se pehle
+
+Sirf **Node.js 20 ya usse naya** chahiye. Terminal me check karo:
+
+```bash
+node -v
+```
+
+> Tumhe `v20` ya usse bada number dikhna chahiye. Error aaye to [nodejs.org](https://nodejs.org) se **LTS** version install karo, phir naya Terminal kholo.
+
+### Step 1 · Terminal kholo
+
+- **Mac:** <kbd>Cmd</kbd> + <kbd>Space</kbd> dabao, **Terminal** likho, <kbd>Enter</kbd> dabao
+- **Windows:** Start menu kholo, **PowerShell** likho, <kbd>Enter</kbd> dabao
+
+### Step 2 · Ek command chalao
+
+`example.com` ki jagah apni website likho:
+
+```bash
+npx github:manishjan1811/golive-check example.com
+```
+
+Pehli baar npx poochega `Ok to proceed? (y)`. <kbd>y</kbd> dabao aur <kbd>Enter</kbd>.
+
+> Tumhe har group check hota dikhega, aur end me aisi line: **Launch score 94/100 · Almost ready**.
+
+### Step 3 · Report kholo
+
+Check ek file save karta hai: `golive-report-example.com.html`, usi folder me jahan command chalayi.
+Us pe double-click karo, browser me khul jayegi. Ye file client ko bhej sakte ho, ya PDF print kar sakte ho.
+
+> [!TIP]
+> Launch se pehle **staging** site check karo, aur launch ke turant baad **live** site dobara. Kai galtiyan (staging ka `noindex`, sitemap me test address) sirf live domain pe dikhti hain.
+
+<br>
+
+---
+
+<br>
+
+## 📄 Report kaise samjhein
+
+![HTML report: score, verdict aur har group ki preflight lights](screenshots/report.png)
+
+Har problem ko teen me se ek rang milta hai:
+
+| | Rang | Matlab | Example |
+|:-:|---|---|---|
+| 🔴 | **Must fix** | Ruko. Launch se pehle fix karo | JavaScript me secret key, public `.env`, live site pe `noindex` |
+| 🟡 | **Should fix** | Is hafte fix karo | Content-Security-Policy nahi hai, viewport tag nahi hai, consent se pehle trackers |
+| ⚪ | **Nice to have** | Chhote sudhaar | Favicon nahi, `security.txt` nahi, images bina alt text |
+| 🟢 | **Passed** | Sab theek | |
+
+- **Launch score (0 se 100):** jitne zyada checks pass, utna zyada score. Serious checks ki value zyada hai. Jab tak koi critical problem khuli hai, score **49 ya kam** rehta hai, taaki achha number kabhi leaked key ko chhupa na sake.
+- **Verdict:** `Not ready yet` (must-fix baaki hain), `Almost ready` (sirf should-fix), ya `Ready to go live`.
+- **Copy-paste header fix:** agar security headers missing hain, report tumhare host ke liye exact lines deta hai, jaise `vercel.json` ya `.htaccess` ka block. Usme Content-Security-Policy un files se bani hai jo tumhara page sach me load karta hai.
+- **Report pe tumhara naam:** `--prepared-by "Your Agency"` lagao, upar dikhega.
+
+<br>
+
+---
+
+<br>
+
+## 🔍 Kya kya check hota hai
+
+7 groups me lagbhag 45 checks. Har check batata hai kya mila, kyun zaroori hai, aur kaise fix karein.
+
+| Group | Kya dekhta hai |
+|---|---|
+| 🔒 **HTTPS & domain** | HTTPS chalta hai, certificate valid hai aur expire nahi ho raha, `http://` se `https://` pe jaata hai, `www` aur bina-`www` dono chalte hain, page pe koi `http://` file nahi |
+| 🛡 **Security settings** | HSTS, Content-Security-Policy, clickjacking, nosniff, Referrer-Policy, Permissions-Policy, cookie flags, CORS, software versions, debug pages, `security.txt` |
+| 🔑 **Keys & code** | HTML, JavaScript aur source maps me secret keys (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys aur bhi), secret naam wali `VITE_` / `NEXT_PUBLIC_` settings, public source maps, development builds, `localhost` addresses |
+| 📂 **Leaked files** | 28 risky files: `.env`, `.git`, database dumps, site backups, `wp-config.php` ki copies, logs, `phpinfo`, editor settings, aur folder listings |
+| 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, HTML me text, h1, alt text, asli 404 page, bacha hua "Lorem ipsum", structured data, compression, JavaScript size |
+| 🍪 **Privacy & consent** | Privacy policy link, consent se pehle chalne wale trackers (Google Analytics, Meta Pixel, Clarity, Hotjar…), India DPDP notice basics, privacy-friendly YouTube embeds |
+| 🌐 **Language & RTL** | `lang` set hai aur text se match karta hai, Arabic, Urdu aur Hebrew ke liye `dir="rtl"`, UTF-8, `hreflang` links |
+
+> [!NOTE]
+> DPDP check tumhara privacy page padhta hai aur teen cheezein dhundhta hai jo DPDP Act aur Rules maangte hain: consent wapas kaise lein, personal data ke baare me kisse contact karein, aur Data Protection Board me complaint kaise karein. Ye duties May 2027 se lagu hongi. Ye ek hint list hai, **legal advice nahi**.
+
+<br>
+
+---
+
+<br>
+
+## 🔬 Deep check: Supabase aur Firebase
+
+Kai naye apps browser se seedha Supabase ya Firebase use karte hain. Public key theek hai, **par sirf tab jab database rules anjaan logon ko rokein.** Ye test karne ke liye `--deep` lagao:
+
+```bash
+npx github:manishjan1811/golive-check example.com --deep
+```
+
+Ye sirf wahi public key use karta hai jo site ke apne code me mili, aur ye **read-only** hai:
+
+| Kya check karta hai | Kaise |
+|---|---|
+| Tables jo koi bhi padh sakta hai (RLS off) | Supabase se rows **ginne** ko kehta hai (`HEAD` with `Prefer: count=exact`). Kabhi ek bhi row download nahi karta |
+| Bina email confirm kiye sign-up | Public auth settings padhta hai |
+| Storage buckets jinki list koi bhi dekh sakta hai | Zyada se zyada 1 file ki list maangta hai |
+| Firebase Realtime Database aur Storage | Sirf top-level keys (`shallow=true`) aur zyada se zyada 1 file ki list |
+
+Ye kabhi kuch likhta nahi, aur tumhare database functions kabhi call nahi karta. Table names JavaScript ke `.from("table")` calls se milte hain.
+
+> [!IMPORTANT]
+> `--deep` sirf **apne** project pe ya likhit permission ke saath chalao: ye sirf website ko nahi, database ko bhi requests bhejta hai.
+
+<br>
+
+---
+
+<br>
+
+## 🤖 GitHub Actions me chalao
+
+Har deploy ke baad, ya hafte me ek baar, site check karo. Ye file `.github/workflows/golive.yml` naam se save karo:
+
+```yaml
+name: GoLive Check
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1' # har Monday
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: manishjan1811/golive-check@v1
+        with:
+          url: https://example.com
+          fail-on: high
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: golive-report
+          path: golive-report.html
+```
+
+Job summary me score aur must-fix list dikhti hai, aur har problem ek annotation ban ke aati hai.
+
+| Input | Default | Kya karta hai |
+|---|---|---|
+| `url` | (zaroori) | Kaunsi website check karni hai |
+| `fail-on` | `high` | Is level ya usse bure pe job fail karo: `critical`, `high`, `medium`, `low` ya `none` |
+| `deep` | `false` | Supabase / Firebase deep check bhi chalao |
+| `report` | `golive-report.html` | HTML report kahan save ho |
+| `prepared-by` | | Report pe dikhne wala naam |
+
+Outputs: `score`, `verdict` (`ready`, `almost` ya `not-ready`), `must-fix`, `should-fix` aur `report`.
+
+<br>
+
+---
+
+<br>
+
+## 🧯 Problems aur unke fix
+
+<details>
+<summary><b>"npx: command not found" ya "node: command not found"</b></summary>
+<br>
+
+Node.js install nahi hai, ya Terminal install se pehle ka khula hai.
+[nodejs.org](https://nodejs.org) se **LTS** version install karo, Terminal band karke naya kholo, aur dobara try karo.
+
+</details>
+
+<details>
+<summary><b>"Could not open … certificate"</b></summary>
+<br>
+
+Site ka SSL certificate toota hua hai, isliye browsers bhi use block karte hain. Pehle certificate theek karo.
+Baaki results phir bhi dekhne hain to `--insecure` lagao.
+
+</details>
+
+<details>
+<summary><b>"Could not open … timed out" ya site check ko block karti hai</b></summary>
+<br>
+
+Kuch firewalls (jaise Cloudflare ka challenge page) automated tools ko rok dete hain.
+Zyada time limit ke saath dobara try karo: `--timeout 30`. Agar site tumhari hai, to thodi der ke liye firewall me check ko allow karo.
+
+</details>
+
+<details>
+<summary><b>Meri site single-page app hai (React, Vite) aur "Text in the HTML" fail hota hai</b></summary>
+<br>
+
+Ye finding sahi hai: pehle HTML me lagbhag koi text nahi hota, isliye link previews aur kai search tools ko khaali page dikhta hai.
+Fix ke liye pages pre-render karo (Next.js, Astro, ya Vite ka pre-render plugin).
+
+</details>
+
+<details>
+<summary><b>Login ke peeche wale pages check nahi hote</b></summary>
+<br>
+
+Sahi. GoLive Check public home page, uski JavaScript aur common files ki list padhta hai. Ye login nahi karta, forms nahi bharta, aur koi attack nahi karta.
+Saaf report ka matlab ye nahi ki site me koi security bug nahi: login, payments aur APIs ke liye proper penetration test chahiye.
+
+</details>
+
+<details>
+<summary><b>Terminal me rang ajeeb dikhte hain</b></summary>
+<br>
+
+`--no-color` lagao.
+
+</details>
+
+<br>
+
+---
+
+<br>
+
+## 🧑‍💻 Experts ke liye
+
+```text
+golive-check <website> [options]
+
+  --deep                 Code me mile Supabase / Firebase rules bhi test karo (read-only)
+  --html <file>          HTML report kahan save ho (default golive-report-<site>.html)
+  --no-html              HTML report save mat karo
+  --json <file>          Saare results JSON me save karo ("-" se stdout pe)
+  --md <file>            Chhota Markdown summary save karo (PR comments ke liye achha)
+  --fail-on <level>      critical, high (default), medium, low ya none
+  --only <groups>        https, security, code, files, seo, privacy, language, backend
+  --prepared-by <name>   HTML report pe dikhne wala naam
+  --max-js <number>      Kitni JavaScript files padhni hain (default 40)
+  --timeout <seconds>    Har request ki time limit (default 15)
+  --insecure             Toote certificate ke saath bhi aage badho
+  -q, --quiet            Sirf score aur must-fix list
+  --no-color             Rang band karo
+```
+
+**Exit codes:** `0` `--fail-on` level pe kuch nahi mila, `1` problems mili, `2` chal nahi paaya.
+
+**Ye kya bhejta hai:** ek page load, usi site ki JavaScript (lazy chunks bhi, `--max-js` tak), known files ke liye lagbhag 40 chhoti requests, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
+
+**Clone karke chalao:**
+
+```bash
+git clone https://github.com/manishjan1811/golive-check.git
+cd golive-check
+node bin/golive-check.js example.com
+npm test                       # 24 tests, kuch install nahi karna
+node demo/server.js bad 4400   # galtiyon se bhari local site, safely try karne ke liye
+```
+
+<br>
+
+---
+
+<br>
+
+## 🤝 Related tools
+
+| | Project | Kya karta hai |
+|:-:|---|---|
+| 🐞 | **[Bugbro](https://github.com/manishjan1811/Bugbro)** | Website me common security problems dhundhta hai, ek simple web page ke saath jo har command dikhata hai |
+| 🧰 | **[Vaptools](https://github.com/manishjan1811/Vaptools)** | 49 web-pentest tools ek command se install karta hai |
+| 📚 | **[VAPT_Notes](https://manishjan1811.github.io/vapt-notes/)** | Har finding ka matlab seekho, test steps aur fix ke saath. GoLive Check report se iske links deta hai |
+
+Agar GoLive Check ne tumhara launch bachaya, to ek ⭐ dusron ko ise dhundhne me madad karta hai.
+
+<br>
+
+---
+
+<br>
+
+<p align="center">
+  Banaya <b>Manish Jangra</b> ne, VAPT analyst (CEH, CRTA) aur full-stack developer.
+  <br>
+  Web, API aur network penetration testing, aur full-stack projects ke liye available: <a href="https://manishjangra.life">manishjangra.life</a>
+  <br><br>
+  Released under the <a href="LICENSE">MIT License</a>
+</p>

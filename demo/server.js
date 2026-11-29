@@ -1,0 +1,198 @@
+// Two tiny local websites for trying GoLive Check and for the tests:
+//   bad  = full of launch mistakes on purpose
+//   good = a site that passes
+// Run: node demo/server.js bad 4400   (then: golive-check http://127.0.0.1:4400)
+//
+// The fake keys are built at runtime from harmless parts, so this file never
+// contains anything that looks like a real secret.
+import http from 'node:http';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const fakeJwt = (payload) => ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', b64(payload), 'ZmFrZS1zaWduYXR1cmUtb25seS1mb3ItZGVtbw'].join('.');
+const REF = 'demoprojectref000000';
+
+export const FAKE = {
+  ref: REF,
+  serviceRole: fakeJwt({ iss: 'supabase', ref: REF, role: 'service_role', iat: 1700000000, exp: 2000000000 }),
+  anon: fakeJwt({ iss: 'supabase', ref: REF, role: 'anon', iat: 1700000000, exp: 2000000000 }),
+  stripe: ['sk', 'live', 'DEMO0000000000000000000000'].join('_'),
+};
+
+const LONG_AR = 'مرحبا بكم في متجرنا الجديد. نحن نبيع أفضل المنتجات بأفضل الأسعار في المدينة، مع توصيل سريع إلى باب منزلك.';
+
+function badSite(req, res, host) {
+  const base = {
+    'content-type': 'text/html; charset=utf-8',
+    server: 'nginx/1.18.0',
+    'x-powered-by': 'PHP/7.4.3',
+  };
+  const origin = req.headers.origin;
+  if (origin) {
+    base['access-control-allow-origin'] = origin;
+    base['access-control-allow-credentials'] = 'true';
+  }
+  const path = new URL(req.url, `http://${host}`).pathname;
+  const send = (status, type, body, extra = {}) => {
+    res.writeHead(status, { ...base, 'content-type': type, ...extra });
+    res.end(body);
+  };
+  switch (path) {
+    case '/assets/index-demo.js':
+      return send(
+        200,
+        'application/javascript',
+        `import{createClient as c}from"./vendor-demo.js";const s=c("https://${REF}.supabase.co","${FAKE.serviceRole}");` +
+          `const pay={key:"${FAKE.stripe}"};s.from("profiles").select("*");s.from("orders").select("*");` +
+          `s.storage.from("avatars").list();const lazy=()=>import("./chunk-lazy.js");\n//# sourceMappingURL=index-demo.js.map`,
+      );
+    case '/assets/vendor-demo.js':
+      return send(200, 'application/javascript', 'export function createClient(u,k){return{from(){return{select(){}}},storage:{from(){return{list(){}}}}}}');
+    case '/assets/chunk-lazy.js':
+      return send(200, 'application/javascript', 'export const cfg={name:"VITE_SUPABASE_SERVICE_ROLE_KEY",api:"http://localhost:8000/api"};');
+    case '/assets/index-demo.js.map':
+      return send(
+        200,
+        'application/json',
+        JSON.stringify({ version: 3, sources: ['src/main.jsx', 'src/lib/supabase.js'], sourcesContent: ['// app', '// db client'], mappings: 'AAAA' }),
+      );
+    case '/.env':
+      return send(200, 'text/plain', 'DATABASE_URL=postgres://demo:demo@localhost/demo\nSTRIPE_SECRET=demo\n');
+    case '/.git/HEAD':
+      return send(200, 'text/plain', 'ref: refs/heads/main\n');
+    case '/robots.txt':
+      return send(200, 'text/plain', 'User-agent: *\nDisallow: /\n');
+    case '/uploads/':
+      return send(200, 'text/html', '<html><head><title>Index of /uploads/</title></head><body><h1>Index of /uploads/</h1><a href="id-card.jpg">id-card.jpg</a></body></html>');
+    default:
+      // Every other address shows the home page with "200 OK" (a soft 404).
+      return send(
+        200,
+        'text/html; charset=utf-8',
+        `<!doctype html>
+<html lang="ar">
+<head>
+<meta charset="utf-8">
+<title>Vite + React</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="canonical" href="https://my-shop-staging.vercel.app/">
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-DEMO000000"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-DEMO000000');</script>
+<script type="module" src="/assets/index-demo.js"></script>
+<script type="application/ld+json">{ "name": "Broken JSON", }</script>
+</head>
+<body>
+<h1>متجر تجريبي</h1>
+<p>${LONG_AR}</p>
+<p>${LONG_AR}</p>
+<p>Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p>
+<form action="/subscribe"><input type="email" name="email"><input type="tel" name="phone"></form>
+<img src="/hero.png">
+<iframe src="https://www.youtube.com/embed/DEMOVIDEO00"></iframe>
+</body>
+</html>`,
+        { 'set-cookie': 'session=demo123; Path=/' },
+      );
+  }
+}
+
+function goodSite(req, res, host) {
+  const origin = `http://${host}`;
+  const base = {
+    'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+    'x-frame-options': 'DENY',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  };
+  const path = new URL(req.url, origin).pathname;
+  const send = (status, type, body, extra = {}) => {
+    const gzip = /gzip/.test(req.headers['accept-encoding'] || '') && body.length > 1000;
+    const data = gzip ? zlib.gzipSync(body) : body;
+    res.writeHead(status, { ...base, 'content-type': type, ...(gzip ? { 'content-encoding': 'gzip' } : {}), ...extra });
+    res.end(data);
+  };
+  const page = (title, main) => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<meta name="description" content="Gentle dental care in Jaipur: check-ups, cleaning, fillings and braces. Book a visit online in under a minute.">
+<link rel="canonical" href="${origin}${path}">
+<link rel="icon" href="/favicon.svg">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="Gentle dental care in Jaipur.">
+<meta property="og:image" content="${origin}/og.png">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Dentist","name":"Sharma Dental Clinic"}</script>
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+${main}
+<footer><a href="/privacy">Privacy policy</a></footer>
+</body>
+</html>`;
+  switch (path) {
+    case '/':
+      return send(
+        200,
+        'text/html; charset=utf-8',
+        page(
+          'Sharma Dental Clinic | Dentist in Jaipur',
+          `<h1>Gentle dental care in Jaipur</h1><p>Check-ups, cleaning, fillings and braces for the whole family. Open six days a week, with evening slots for working people. Book a visit online in under a minute, or call the clinic.</p><img src="/clinic.jpg" alt="The clinic reception">`,
+        ),
+        { 'set-cookie': 'session=demo123; Path=/; HttpOnly; SameSite=Lax' },
+      );
+    case '/privacy':
+      return send(
+        200,
+        'text/html; charset=utf-8',
+        page(
+          'Privacy policy | Sharma Dental Clinic',
+          `<h1>Privacy policy</h1><p>We collect your name, phone number and appointment details only to book and manage your visits. We do not sell your data and we do not use tracking cookies.</p>
+<p>You can withdraw your consent at any time by writing to us, and we will stop using your data, except where the law requires us to keep records.</p>
+<p>Questions about your personal data? Contact our Grievance Officer at privacy@sharmadental.example. If you are not happy with our answer, you can complain to the Data Protection Board of India.</p>`,
+        ),
+      );
+    case '/assets/app.js':
+      return send(200, 'application/javascript', 'document.documentElement.classList.add("js");');
+    case '/favicon.svg':
+      return send(200, 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/></svg>');
+    case '/robots.txt':
+      return send(200, 'text/plain', `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`);
+    case '/sitemap.xml':
+      return send(
+        200,
+        'application/xml',
+        `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin}/</loc></url><url><loc>${origin}/privacy</loc></url></urlset>`,
+      );
+    case '/.well-known/security.txt':
+      return send(200, 'text/plain', `Contact: mailto:security@sharmadental.example\nExpires: ${new Date(Date.now() + 200 * 86400000).toISOString()}\n`);
+    default:
+      return send(404, 'text/html; charset=utf-8', page('Page not found | Sharma Dental Clinic', '<h1>Page not found</h1>'));
+  }
+}
+
+/** Start a demo site. Returns { url, close }. */
+export function startDemo(mode = 'bad', port = 0) {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      const host = req.headers.host || `127.0.0.1:${server.address().port}`;
+      (mode === 'good' ? goodSite : badSite)(req, res, host);
+    });
+    server.listen(port, '127.0.0.1', () => {
+      const url = `http://127.0.0.1:${server.address().port}`;
+      resolve({ url, close: () => new Promise((r) => server.close(r)) });
+    });
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const mode = process.argv[2] === 'good' ? 'good' : 'bad';
+  const port = Number(process.argv[3] || 4400);
+  startDemo(mode, port).then(({ url }) => {
+    console.log(`Demo "${mode}" site running at ${url}`);
+    console.log(`Now try: node bin/golive-check.js ${url}`);
+  });
+}
