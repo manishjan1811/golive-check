@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { writeFileSync } from 'node:fs';
 import { relative, resolve, isAbsolute } from 'node:path';
+import { Resolver } from 'node:dns/promises';
 import { scan, ScanError, GROUPS } from './scan.js';
 import { renderTerminal, palette } from './report/terminal.js';
 import { renderHtml } from './report/html.js';
@@ -37,6 +38,8 @@ Options
   --prepared-by <name>   Your name or company, shown on the HTML report
   --max-js <number>      How many JavaScript files to read (default 40)
   --timeout <seconds>    Time limit for each request (default 15)
+  --dns <servers>        DNS servers for the email checks (default 1.1.1.1,8.8.8.8,
+                         so new records show at once). "system" uses your computer's
   --insecure             Keep going even if the SSL certificate is broken
   -q, --quiet            Print only the score and the must-fix list
   --no-color             Turn off colours
@@ -58,6 +61,7 @@ const OPTIONS = {
   'prepared-by': { type: 'string' },
   'max-js': { type: 'string' },
   timeout: { type: 'string' },
+  dns: { type: 'string' },
   insecure: { type: 'boolean' },
   quiet: { type: 'boolean', short: 'q' },
   'no-color': { type: 'boolean' },
@@ -110,6 +114,14 @@ export async function main(argv, io = {}) {
   if (!Number.isInteger(maxJs) || maxJs < 0 || maxJs > 500) return fail('--max-js must be a whole number from 0 to 500');
   const timeout = o.timeout === undefined ? 15 : Number(o.timeout);
   if (!(timeout >= 1 && timeout <= 120)) return fail('--timeout must be between 1 and 120 seconds');
+  const dnsServers = o.dns === undefined ? undefined : String(o.dns).trim();
+  if (dnsServers && dnsServers !== 'system') {
+    try {
+      new Resolver().setServers(dnsServers.split(',').map((x) => x.trim()));
+    } catch {
+      return fail('--dns must be "system" or IP addresses separated by commas, for example 1.1.1.1,8.8.8.8');
+    }
+  }
   if (o.insecure) env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
   const jsonOut = o.json === '-';
@@ -126,6 +138,7 @@ export async function main(argv, io = {}) {
       only,
       maxJs,
       timeout,
+      dnsServers,
       onGroup,
     });
   } catch (e) {

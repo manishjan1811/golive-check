@@ -274,6 +274,15 @@ A clean report does not mean the site has no security bugs: logins, payments and
 </details>
 
 <details>
+<summary><b>I just added a DNS record (SPF, DMARC) and it still says missing</b></summary>
+<br>
+
+GoLive Check asks public DNS (1.1.1.1 and 8.8.8.8), so a new record usually shows within a minute.
+Check that the record name is exact (`_dmarc`, not `_dmarc.yourdomain.com` on Cloudflare) and run the check again after a few minutes.
+
+</details>
+
+<details>
 <summary><b>The colours look strange in my terminal</b></summary>
 <br>
 
@@ -303,6 +312,7 @@ golive-check <website> [options]
   --prepared-by <name>   Name shown on the HTML report
   --max-js <number>      JavaScript files to read (default 40)
   --timeout <seconds>    Per request (default 15)
+  --dns <servers>        DNS for the email checks (default 1.1.1.1,8.8.8.8; "system" = yours)
   --insecure             Keep going with a broken certificate
   -q, --quiet            Only the score and the must-fix list
   --no-color             Turn off colours
@@ -310,7 +320,7 @@ golive-check <website> [options]
 
 **Exit codes:** `0` nothing at the `--fail-on` level, `1` problems found, `2` could not run.
 
-**What it sends:** one page load, its same-site JavaScript (lazy chunks too, up to `--max-js`), about 70 small requests for known files and pages, DNS lookups for the email records, one renewal-date lookup on rdap.org, version lookups on api.wordpress.org for WordPress sites, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
+**What it sends:** one page load, its same-site JavaScript (lazy chunks too, up to `--max-js`), about 70 small requests for known files and pages, DNS lookups for the email records (through 1.1.1.1 and 8.8.8.8, so a record you just added shows at once), one renewal-date lookup on rdap.org, version lookups on api.wordpress.org for WordPress sites, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
 
 **Run from a clone:**
 
@@ -318,7 +328,7 @@ golive-check <website> [options]
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 31 tests, no install needed
+npm test                       # 32 tests, no install needed
 node demo/server.js bad 4400   # a local web app full of mistakes, to try it safely
 node demo/server.js shop 4401  # a local WordPress shop full of mistakes
 ```

@@ -1,5 +1,6 @@
 // Email and domain settings, read from public DNS and RDAP (the modern WHOIS).
 import { promises as systemDns } from 'node:dns';
+import { Resolver } from 'node:dns/promises';
 import { baseDomain, platformSuffix, daysUntil, formatDate, plural, pool } from '../util.js';
 
 export const group = { id: 'domain', name: 'Email & domain' };
@@ -33,6 +34,32 @@ const MAIL_HOSTS = [
 ];
 const DKIM_SELECTORS = ['google', 'default', 'selector1', 'selector2', 'k1', 'k2', 's1', 's2', 'zoho', 'mail', 'dkim'];
 
+export const DEFAULT_DNS = '1.1.1.1,8.8.8.8';
+const METHODS = ['resolveMx', 'resolveTxt', 'resolveCaa', 'resolveCname', 'resolve4'];
+
+/**
+ * Ask public DNS first, so a record added a minute ago shows up at once
+ * (the computer's own resolver often remembers the old "no record" answer).
+ * If public DNS is blocked on this network, fall back to the computer's resolver.
+ */
+export function makeResolver(servers = DEFAULT_DNS, fallback = systemDns, timeout = 3000) {
+  if (!servers || servers === 'system') return fallback;
+  const pub = new Resolver({ timeout, tries: 2 });
+  pub.setServers(servers.split(',').map((x) => x.trim()).filter(Boolean));
+  const out = {};
+  for (const m of METHODS) {
+    out[m] = async (name) => {
+      try {
+        return await pub[m](name);
+      } catch (e) {
+        if (e.code === 'ENODATA' || e.code === 'ENOTFOUND') throw e;
+        return fallback[m](name);
+      }
+    };
+  }
+  return out;
+}
+
 async function ask(fn) {
   try {
     return { ok: true, data: await fn() };
@@ -44,7 +71,7 @@ async function ask(fn) {
 const URL_HOST = /https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi;
 
 export async function run(ctx, add) {
-  const dns = ctx.dns || systemDns;
+  const dns = ctx.dns || makeResolver(ctx.opts.dnsServers ?? DEFAULT_DNS);
   const host = ctx.host;
   if (ctx.local || /^[\d.]+$/.test(host) || host.includes(':')) {
     add({ id: 'domain.skip', title: 'Email and domain', status: 'skip', summary: 'Skipped: this is a local address or an IP, not a domain' });

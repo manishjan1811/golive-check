@@ -9,6 +9,7 @@ import { detectSite } from '../src/detect.js';
 import { findLibraries } from '../src/checks/code.js';
 import { compareVersions } from '../src/checks/cms.js';
 import * as domain from '../src/checks/domain.js';
+import { makeResolver } from '../src/checks/domain.js';
 import * as payments from '../src/checks/payments.js';
 
 const site = (html, headers = {}, found = {}) => detectSite({ page: { headers }, doc: parseHTML(html), found });
@@ -166,4 +167,14 @@ test('email and domain checks read DNS and RDAP', async () => {
   assert.equal(t.status, 'fail');
   assert.equal(t.level, 'critical');
   assert.match(t.evidence[0], /old\.example\.com points to gone-app\.azurewebsites\.net/);
+});
+
+test('public DNS is used first, with the computer\'s resolver as a fallback', async () => {
+  const fallback = { resolveTxt: async () => [['v=spf1 -all']], resolveMx: async () => fail('ENODATA') };
+  assert.equal(makeResolver('system', fallback), fallback);
+  // Nothing answers DNS on 127.0.0.1:9, so the lookup fails and falls back.
+  const r = makeResolver('127.0.0.1:9', fallback, 300);
+  assert.deepEqual(await r.resolveTxt('example.com'), [['v=spf1 -all']]);
+  // "No such record" from the fallback is passed on, not hidden.
+  await assert.rejects(r.resolveMx('example.com'), { code: 'ENODATA' });
 });

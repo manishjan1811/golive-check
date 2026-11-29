@@ -274,6 +274,15 @@ Saaf report ka matlab ye nahi ki site me koi security bug nahi: login, payments 
 </details>
 
 <details>
+<summary><b>Maine abhi DNS record (SPF, DMARC) joda, phir bhi missing dikhata hai</b></summary>
+<br>
+
+GoLive Check public DNS (1.1.1.1 aur 8.8.8.8) se poochta hai, isliye naya record aksar ek minute me dikh jaata hai.
+Record ka naam ekdam sahi hai ya nahi check karo (Cloudflare pe `_dmarc`, `_dmarc.yourdomain.com` nahi), aur kuch minute baad dobara chalao.
+
+</details>
+
+<details>
 <summary><b>Terminal me rang ajeeb dikhte hain</b></summary>
 <br>
 
@@ -303,6 +312,7 @@ golive-check <website> [options]
   --prepared-by <name>   HTML report pe dikhne wala naam
   --max-js <number>      Kitni JavaScript files padhni hain (default 40)
   --timeout <seconds>    Har request ki time limit (default 15)
+  --dns <servers>        Email checks ke liye DNS (default 1.1.1.1,8.8.8.8; "system" = tumhara)
   --insecure             Toote certificate ke saath bhi aage badho
   -q, --quiet            Sirf score aur must-fix list
   --no-color             Rang band karo
@@ -310,7 +320,7 @@ golive-check <website> [options]
 
 **Exit codes:** `0` `--fail-on` level pe kuch nahi mila, `1` problems mili, `2` chal nahi paaya.
 
-**Ye kya bhejta hai:** ek page load, usi site ki JavaScript (lazy chunks bhi, `--max-js` tak), known files aur pages ke liye lagbhag 70 chhoti requests, email records ke liye DNS lookups, rdap.org pe ek renewal-date lookup, WordPress sites ke liye api.wordpress.org pe version lookups, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
+**Ye kya bhejta hai:** ek page load, usi site ki JavaScript (lazy chunks bhi, `--max-js` tak), known files aur pages ke liye lagbhag 70 chhoti requests, email records ke liye DNS lookups (1.1.1.1 aur 8.8.8.8 se, taaki abhi joda record turant dikhe), rdap.org pe ek renewal-date lookup, WordPress sites ke liye api.wordpress.org pe version lookups, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
 
 **Clone karke chalao:**
 
@@ -318,7 +328,7 @@ golive-check <website> [options]
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 31 tests, kuch install nahi karna
+npm test                       # 32 tests, kuch install nahi karna
 node demo/server.js bad 4400   # galtiyon se bhara local web app, safely try karne ke liye
 node demo/server.js shop 4401  # galtiyon se bhari local WordPress shop
 ```

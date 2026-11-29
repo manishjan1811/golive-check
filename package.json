@@ -1,6 +1,6 @@
 {
   "name": "golive-check",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Check a website before it goes live: HTTPS, security headers, leaked files, keys in JavaScript, email (SPF/DMARC), WordPress plugins, shop payments, SEO, privacy (India DPDP) and RTL. One command, zero dependencies.",
   "type": "module",
   "bin": {
