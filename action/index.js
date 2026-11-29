@@ -2,6 +2,8 @@
 // environment and writes outputs and the job summary to the files GitHub provides.
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { scan } from '../src/scan.js';
+import { compareReports } from '../src/compare.js';
+import { readFileSync, existsSync } from 'node:fs';
 import { renderHtml } from '../src/report/html.js';
 import { renderMarkdown } from '../src/report/markdown.js';
 import { renderTerminal } from '../src/report/terminal.js';
@@ -36,14 +38,23 @@ async function run() {
 
   let report;
   try {
-    report = await scan(url, { deep, pages, psiKey: process.env.PAGESPEED_API_KEY || null, psi: !!process.env.PAGESPEED_API_KEY });
+    report = await scan(url, { deep, pages, browser: input('browser', 'false').toLowerCase() === 'true', psiKey: process.env.PAGESPEED_API_KEY || null, psi: !!process.env.PAGESPEED_API_KEY });
   } catch (e) {
     console.log(`::error title=GoLive Check::${escData(e.message)}`);
     process.exitCode = 1;
     return;
   }
 
-  writeFileSync(reportPath, renderHtml(report, { preparedBy: preparedBy || null }));
+  const compareWith = input('compare');
+  if (compareWith && existsSync(compareWith)) {
+    try {
+      report.comparison = compareReports(JSON.parse(readFileSync(compareWith, 'utf8')), report);
+    } catch (e) {
+      console.log(`::warning title=GoLive Check::Could not compare with ${escData(compareWith)}: ${escData(e.message)}`);
+    }
+  }
+  if (input('json')) writeFileSync(input('json'), `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(reportPath, renderHtml(report, { preparedBy: preparedBy || null, preparedFor: input('prepared-for') || null }));
   console.log(renderTerminal(report, { color: true, columns: 110, htmlPath: reportPath }));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${renderMarkdown(report)}\n`);
 

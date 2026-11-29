@@ -28,7 +28,8 @@ async function wordpress(ctx, add) {
     version = (feed.text.match(/wordpress\.org\/\?v=(\d+\.\d+(?:\.\d+)?)/) || [])[1];
   }
   if (!version) version = (doc.html.match(/\/wp-includes\/[^"']+\?ver=(\d+\.\d+(?:\.\d+)?)/) || [])[1];
-  const latestRes = await client.request(`${api}/core/version-check/1.7/`, { maxBytes: 200000, timeout: 10000 });
+  const offline = !!ctx.opts.offline;
+  const latestRes = offline ? { text: '' } : await client.request(`${api}/core/version-check/1.7/`, { maxBytes: 200000, timeout: 10000 });
   let latest = null;
   try {
     latest = JSON.parse(latestRes.text).offers?.[0]?.current || null;
@@ -68,10 +69,12 @@ async function wordpress(ctx, add) {
       const css = await get(`/wp-content/themes/${it.slug}/style.css`, { maxBytes: 20000 });
       installed = css.status === 200 ? (css.text.match(/^\s*Version:\s*([\d.]+)/im) || [])[1] : null;
     }
-    const info = await client.request(
-      `${api}/${it.kind}s/info/1.2/?action=${it.kind}_information&request[slug]=${encodeURIComponent(it.slug)}`,
-      { maxBytes: 300000, timeout: 10000 },
-    );
+    const info = offline
+      ? { text: '' }
+      : await client.request(`${api}/${it.kind}s/info/1.2/?action=${it.kind}_information&request[slug]=${encodeURIComponent(it.slug)}`, {
+          maxBytes: 300000,
+          timeout: 10000,
+        });
     let newest = null;
     try {
       newest = JSON.parse(info.text).version || null;

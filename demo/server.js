@@ -192,6 +192,24 @@ const WP_API = {
   storefront: { version: '4.6.1' },
 };
 
+const OSV_HITS = { 'jquery@1.12.4': 'GHSA-gxr4-xjj5-5px2', 'jquery-ui@1.12.1': 'GHSA-9gj3-hwp5-pmwc' };
+const OSV_VULNS = {
+  'GHSA-gxr4-xjj5-5px2': {
+    id: 'GHSA-gxr4-xjj5-5px2',
+    aliases: ['CVE-2020-11022'],
+    summary: 'Potential XSS vulnerability in jQuery',
+    database_specific: { severity: 'MODERATE' },
+    affected: [{ package: { name: 'jquery', ecosystem: 'npm' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '1.2.0' }, { fixed: '3.5.0' }] }] }],
+  },
+  'GHSA-9gj3-hwp5-pmwc': {
+    id: 'GHSA-9gj3-hwp5-pmwc',
+    aliases: ['CVE-2021-41184'],
+    summary: 'XSS in the of option of the .position() util in jQuery UI',
+    database_specific: { severity: 'MODERATE' },
+    affected: [{ package: { name: 'jquery-ui', ecosystem: 'npm' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '1.13.0' }] }] }],
+  },
+};
+
 function shopSite(req, res, host) {
   const url = new URL(req.url, `http://${host}`);
   const path = url.pathname;
@@ -223,6 +241,21 @@ ${main}
 <footer><a href="/privacy-policy/">Privacy policy</a> · <a href="/terms/">Terms</a></footer>
 </body>
 </html>`;
+  if (path.startsWith('/osv/')) {
+    // A tiny stand-in for api.osv.dev, so the tests work offline.
+    if (path === '/osv/v1/querybatch' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        const q = JSON.parse(body || '{}').queries || [];
+        const results = q.map((x) => (OSV_HITS[`${x.package.name}@${x.version}`] ? { vulns: [{ id: OSV_HITS[`${x.package.name}@${x.version}`] }] } : {}));
+        send(200, 'application/json', JSON.stringify({ results }));
+      });
+      return undefined;
+    }
+    const v = OSV_VULNS[path.split('/').pop()];
+    return v ? send(200, 'application/json', JSON.stringify(v)) : send(404, 'application/json', '{"code":5,"message":"Bug not found."}');
+  }
   if (path.startsWith('/wpapi/')) {
     const slug = url.searchParams.get('request[slug]');
     const body = WP_API[path] || WP_API[slug];

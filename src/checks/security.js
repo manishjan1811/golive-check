@@ -252,6 +252,30 @@ export async function run(ctx, add) {
     fix: 'nginx: server_tokens off;  PHP: expose_php = Off;  Express: app.disable("x-powered-by");  Next.js: poweredByHeader: false;  WordPress: remove the generator tag.',
   });
 
+  // 9b. Software that no longer gets security fixes
+  const eol = [];
+  const php = (`${h['x-powered-by'] || ''} ${h.server || ''}`.match(/PHP\/(\d+)\.(\d+)/i) || []);
+  if (php[1]) {
+    const v = Number(php[1]) + Number(php[2]) / 100;
+    if (v < 8.02) eol.push(`PHP ${php[1]}.${php[2]} gets no security fixes any more (PHP 8.1 ended in December 2025)`);
+    else if (v < 8.03 && Date.now() < Date.parse('2027-01-01')) eol.push(`PHP ${php[1]}.${php[2]} stops getting security fixes on 31 December 2026`);
+  }
+  if (/Apache\/2\.2\./i.test(h.server || '')) eol.push('Apache 2.2 gets no security fixes since 2018');
+  if (/Microsoft-IIS\/(6|7|7\.5|8|8\.5)\b/i.test(h.server || '')) eol.push(`${h.server} runs on a Windows Server version that gets no security fixes`);
+  if (eol.length || php[1]) {
+    const soon = eol.length && eol.every((x) => x.includes('stops getting'));
+    add({
+      id: 'security.eol',
+      title: 'Server software still supported',
+      level: soon ? 'low' : 'high',
+      status: eol.length ? 'fail' : 'pass',
+      summary: eol.length ? eol[0] : `PHP ${php[1]}.${php[2]} still gets security fixes`,
+      evidence: eol.slice(1),
+      why: 'Unsupported software keeps its known security bugs forever, and attackers scan for exactly these versions.',
+      fix: 'Upgrade to a supported version (PHP 8.3 or newer); most hosts let you switch PHP versions in the control panel. Test the site after switching.',
+    });
+  }
+
   // 10. Debug details on error pages
   let debug = null;
   for (const [re, name] of DEBUG_SIGNS) {

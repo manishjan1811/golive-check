@@ -28,6 +28,8 @@ a{color:var(--accent);text-underline-offset:3px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px;color:var(--text-2);font-size:14px}
 .brand{display:flex;align-items:center;gap:8px;color:var(--text);font-weight:600}
 .brand svg{color:var(--accent)}
+.brand a{display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none}
+.brand .logo{height:28px;width:auto;max-width:160px;object-fit:contain}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:16px}
 .hero{padding:28px}
 .hero .label{margin:0 0 4px;color:var(--muted);font-size:13px}
@@ -82,6 +84,22 @@ h2 .n{font-size:13px;font-weight:500;color:var(--text-2);background:var(--sunken
 .nice-list li:last-child{border-bottom:0}
 .nice-list b{font-weight:500}
 .nice-list span{display:block;color:var(--text-2);font-size:14px}
+.phone{display:flex;gap:24px;align-items:flex-start;padding:20px 24px}
+.phone img{flex:none;width:206px;height:auto;border-radius:18px;border:6px solid var(--sunken);box-shadow:0 0 0 1px var(--line-2)}
+.phone .label{margin:0 0 8px;color:var(--muted);font-size:13px}
+.phone p{margin:0 0 12px}
+.phone b{font-weight:600}
+.changes{padding:16px 24px}
+.changes .delta{margin:0 0 8px;font-size:15px}
+.changes .delta span{margin-left:6px;font-weight:600;color:var(--muted)}
+.changes .delta .up{color:var(--pass)}.changes .delta .down{color:var(--must)}
+.changes ul{list-style:none;margin:0;padding:0}
+.changes li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:8px 0;border-top:1px solid var(--line)}
+.changes li .dot{margin:0;align-self:center}
+.changes li b{font-weight:600}
+.changes li span:last-child{flex-basis:100%;color:var(--text-2);font-size:14px;padding-left:18px}
+.changes .none{margin:8px 0 0;color:var(--text-2)}
+.dot.pass{background:var(--pass)}
 .fix{padding:20px 24px}
 .fix p{margin:0 0 12px;color:var(--text-2)}
 .codebox{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--sunken)}
@@ -118,6 +136,7 @@ footer a{color:var(--text-2)}
   .runway .lights{grid-column:1/-1;grid-row:2}
   .fgrid{grid-template-columns:1fr;gap:12px}
   .fsum,.evidence,.fgrid,.learn{margin-left:0}
+  .phone{flex-direction:column}
   .finding{padding:16px}
   td{padding:10px 12px}td.t{width:auto}
 }
@@ -151,7 +170,28 @@ function finding(r, groupName) {
 
 const STATUS_TEXT = { pass: 'Passed', info: 'Info', skip: 'Skipped', must: 'Must fix', should: 'Should fix', nice: 'Nice to have' };
 
-export function renderHtml(report, { preparedBy = null } = {}) {
+function hexToRgb(hex) {
+  const h = hex.replace('#', '');
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  const n = parseInt(full, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * opts: { preparedBy, preparedFor, brand: { name, logo (data: URI), color (#hex), url }, credit }
+ */
+export function renderHtml(report, { preparedBy = null, preparedFor = null, brand = {}, credit = true } = {}) {
+  const b = brand || {};
+  const brandUrl = safeUrl(b.url);
+  const accent = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.color || '') ? b.color : null;
+  const accentCss = accent ? `:root{--accent:${accent};--accent-soft:rgba(${hexToRgb(accent).join(',')},.1)}` : '';
+  const logo = /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(b.logo || '') ? b.logo : null;
+  const brandBlock = logo
+    ? `<img class="logo" src="${logo}" alt="${e(b.name || 'Logo')}">${b.name ? `<span>${e(b.name)}</span>` : ''}`
+    : b.name
+      ? `<span>${e(b.name)}</span>`
+      : `${MARK}<span>GoLive Check</span>`;
+  const by = preparedBy || b.name || null;
   const groupName = Object.fromEntries(report.groups.map((g) => [g.id, g.name]));
   const fails = (bucket) => sortByLevel(report.results.filter((r) => r.status === 'fail' && BUCKET[r.level] === bucket));
   const must = fails('must');
@@ -209,18 +249,18 @@ export function renderHtml(report, { preparedBy = null } = {}) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
-<title>GoLive Check · ${e(report.host)}</title>
-<style>${CSS}</style>
+<title>${e(b.name || 'GoLive Check')} · ${e(report.host)}</title>
+<style>${CSS}${accentCss}</style>
 </head>
 <body>
 <main class="doc">
   <header class="top">
-    <div class="brand">${MARK}<span>GoLive Check</span></div>
+    <div class="brand">${brandUrl ? `<a href="${e(brandUrl)}">${brandBlock}</a>` : brandBlock}</div>
     <div>Launch report · ${e(dateText)}</div>
   </header>
 
   <section class="card hero v-${e(verdict.key)}">
-    <p class="label">Website checked</p>
+    <p class="label">${preparedFor ? `Prepared for ${e(preparedFor)} · ` : ''}Website checked</p>
     <h1>${e(report.host)}</h1>
     <p class="url mono">${e(report.url)}</p>
     ${report.site ? `<p class="kind">${e(report.site.label)}</p>` : ''}
@@ -234,12 +274,37 @@ export function renderHtml(report, { preparedBy = null } = {}) {
       <div><dt>Nice to have</dt><dd>${counts.nice}</dd></div>
       <div class="c-pass"><dt>Passed</dt><dd>${counts.passed}</dd></div>
     </dl>
-    <p class="by">${preparedBy ? `Prepared by ${e(preparedBy)} · ` : ''}${report.platform.id === 'generic' ? '' : `Hosted on ${e(report.platform.name)} · `}${plural(report.requests, 'request')} in ${formatDuration(report.durationMs)}${report.deep ? ' · deep database check on' : ''}</p>
+    <p class="by">${by ? `Prepared by ${e(by)} · ` : ''}${report.platform.id === 'generic' ? '' : `Hosted on ${e(report.platform.name)} · `}${plural(report.requests, 'request')} in ${formatDuration(report.durationMs)}${report.deep ? ' · deep database check on' : ''}</p>
   </section>
 
   <h2>Preflight</h2>
   <ol class="card runway">${runway}</ol>
   <p class="legend"><span><i class="light pass"></i>Passed</span><span><i class="light must"></i>Must fix</span><span><i class="light should"></i>Should fix</span><span><i class="light nice"></i>Nice to have</span><span><i class="light skip"></i>Skipped or info</span></p>
+
+  ${
+    report.screenshot
+      ? `<h2>On a phone</h2>
+  <section class="card phone"><img src="${report.screenshot}" alt="The home page on a 412 px wide phone screen" width="206" height="458"><div><p class="label">Opened in headless Chrome on a 412 × 915 screen</p>${report.results
+        .filter((r) => r.group === 'browser' && ['browser.vitals', 'browser.errors', 'browser.cookies', 'browser.mobile-layout', 'browser.weight'].includes(r.id))
+        .map((r) => `<p><b>${e(r.title)}</b><br>${e(r.summary)}</p>`)
+        .join('')}</div></section>`
+      : ''
+  }
+
+  ${
+    report.comparison
+      ? (() => {
+          const c = report.comparison;
+          const d = c.score.to - c.score.from;
+          const when = c.sameSite ? `since the check on ${new Date(c.base.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}` : `compared with ${c.base.host}`;
+          const row = (r, cls, word) => `<li><span class="dot ${cls}" aria-hidden="true"></span><b>${word}</b> ${e(r.title)}<span>${e(r.summary)}</span></li>`;
+          return `<h2>What changed <span class="n">${e(when)}</span></h2>
+  <section class="card changes"><p class="delta">Score <b>${c.score.from}</b> → <b>${c.score.to}</b> <span class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? `+${d}` : d < 0 ? d : 'no change'}</span></p>
+  <ul>${c.fixed.map((r) => row(r, 'pass', 'Fixed')).join('')}${c.added.map((r) => row(r, 'must', 'New')).join('')}</ul>
+  ${!c.fixed.length && !c.added.length ? '<p class="none">No checks changed.</p>' : ''}${c.still.length ? `<p class="none">${c.still.length} problems are still open (listed below).</p>` : ''}</section>`;
+        })()
+      : ''
+  }
 
   ${section('Must fix before launch', must, 'h-must')}
   ${section('Should fix', should, 'h-should')}
@@ -282,7 +347,7 @@ export function renderHtml(report, { preparedBy = null } = {}) {
   </section>
 
   <footer>
-    <span>Made with <a href="${REPO_URL}">GoLive Check</a> ${e(VERSION)}</span>
+    <span>${brandUrl ? `<a href="${e(brandUrl)}">${e(b.name || brandUrl)}</a>${credit ? ' · ' : ''}` : ''}${credit ? `Made with <a href="${REPO_URL}">GoLive Check</a> ${e(VERSION)}` : ''}</span>
     <span>${e(date.toISOString().replace('T', ' ').slice(0, 16))} UTC</span>
   </footer>
 </main>

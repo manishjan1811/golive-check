@@ -231,7 +231,7 @@ async function doCrawl(ctx) {
     else toCheck.push(l);
   }
   const internal = toCheck.filter((l) => l.internal && !UNSAFE.test(l.url)).slice(0, Math.min(150, limit * 4));
-  const external = toCheck.filter((l) => !l.internal && /^https?:/i.test(l.url)).slice(0, 30);
+  const external = ctx.opts.offline ? [] : toCheck.filter((l) => !l.internal && /^https?:/i.test(l.url)).slice(0, 30);
   await pool(internal, 4, async (l) => Object.assign(l, await headCheck(l.url, 10000)));
   await pool(external, 4, async (l) => Object.assign(l, await headCheck(l.url, 8000)));
 

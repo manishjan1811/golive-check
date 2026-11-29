@@ -39,6 +39,9 @@ It looks at the site the way a stranger, Google and an attacker would, and tells
 - 🔑 **Catches the mistakes that hurt:** a public `.env` file, a Stripe or Supabase secret key inside the JavaScript, a `noindex` left over from staging, a missing privacy policy
 - 🕸 **Reads the whole site, not just the home page:** broken links, duplicate titles, pages missing from Google, sitemap errors
 - ⚡ **Checks speed:** slow server, heavy images, scripts that block the page, caching, HTTP/2, and Google PageSpeed scores if you want them
+- 📱 **Opens the page like a real phone (optional):** JavaScript errors, Core Web Vitals, tracking cookies, text contrast and a screenshot
+- ♿ **Checks accessibility basics:** form labels, button names, zoom, heading order and contrast
+- 🔁 **Compares with last time:** what got fixed, what is new, and the score change
 - 📄 **Gives you a report for your client:** one HTML file with a score, a clear list of what to fix and why
 - 🧩 **Gives copy-paste fixes for your host:** Vercel, Netlify, Cloudflare, nginx, Apache or LiteSpeed (Hostinger), Next.js and Express
 - 🇮🇳 **Ready for India and the Gulf:** DPDP privacy notice hints, and right-to-left checks for Arabic and Urdu sites
@@ -121,7 +124,7 @@ Every problem gets one of three colours:
 
 ## 🔍 What it checks
 
-More than 80 checks in 13 groups. Each one says what it found, why it matters, and how to fix it.
+More than 100 checks in 15 groups. Each one says what it found, why it matters, and how to fix it.
 
 First, GoLive Check works out what kind of site it is looking at, and adds the checks that matter for it:
 
@@ -137,8 +140,8 @@ First, GoLive Check works out what kind of site it is looking at, and adds the c
 |---|---|
 | 🔒 **HTTPS & domain** | HTTPS works, certificate is valid and not expiring, old TLS 1.0 / 1.1 is off, `http://` moves to `https://`, `www` and non-`www` both work, no `http://` files on the page |
 | 📧 **Email & domain** | SPF, DMARC and DKIM (so your email does not land in spam and nobody can fake it), CAA, domain renewal date, subdomains that point to a deleted service (subdomain takeover) |
-| 🛡 **Security settings** | HSTS, Content-Security-Policy, clickjacking, nosniff, Referrer-Policy, Permissions-Policy, cookie flags, CORS, software versions, debug pages, `security.txt` |
-| 🔑 **Keys & code** | Secret keys in the HTML, the JavaScript and source maps (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys and more), `VITE_` / `NEXT_PUBLIC_` settings with secret names, public source maps, development builds, `localhost` addresses, old libraries with known bugs (jQuery, Bootstrap, AngularJS, DOMPurify…), risky third-party scripts (polyfill.io, CDN files without an integrity check) |
+| 🛡 **Security settings** | HSTS, Content-Security-Policy, clickjacking, nosniff, Referrer-Policy, Permissions-Policy, cookie flags, CORS, software versions, debug pages, `security.txt`, server software that no longer gets security fixes (old PHP, Apache 2.2) |
+| 🔑 **Keys & code** | Secret keys in the HTML, the JavaScript and source maps (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys and more), `VITE_` / `NEXT_PUBLIC_` settings with secret names, public source maps, development builds, `localhost` addresses, old libraries with their known CVEs from the OSV database (jQuery, Bootstrap, AngularJS, DOMPurify, and any versioned package from jsDelivr, unpkg or cdnjs), risky third-party scripts (polyfill.io, CDN files without an integrity check) |
 | 📂 **Leaked files** | 34 risky files: `.env`, `.git`, database dumps, site backups, `wp-config.php` / Joomla / Magento config copies, logs, `phpinfo`, editor settings, plus folder listings |
 | 🚪 **Admin & API doors** | phpMyAdmin, Adminer, Spring Boot actuator, Laravel Telescope, debug consoles, Swagger / OpenAPI docs, GraphQL introspection, public admin login pages |
 | 🧩 **CMS & plugins** | WordPress core, plugin and theme versions (compared with wordpress.org), usernames on show, `xmlrpc.php`, open setup page; Joomla, Drupal and Magento version leaks |
@@ -146,6 +149,8 @@ First, GoLive Check works out what kind of site it is looking at, and adds the c
 | 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, text in the HTML, h1, alt text, real 404 page, "Lorem ipsum" left behind, structured data |
 | 🕸 **All pages** | Reads up to 25 pages from the sitemap and links (safely: follows robots.txt, never opens logout, delete or add-to-cart links). Broken links on your site and to other sites, links that go through redirects, missing or repeated titles and descriptions, h1 on every page, noindex pages listed in the sitemap, canonical, http:// files, alt text, broken sitemap addresses |
 | ⚡ **Speed** | Server response time, HTML size, images over 300 KB, images without width / height or lazy loading, scripts that block the page, browser caching, HTTP/2 and HTTP/3, font display, third-party scripts, compression, JavaScript size. Google PageSpeed score and Core Web Vitals with `--psi` |
+| ♿ **Accessibility** | Zoom not blocked, form fields with labels, buttons and links with names, heading order; text contrast with `--browser` |
+| 📱 **Real browser** (`--browser`) | JavaScript errors, files that fail to load, Core Web Vitals, sideways scrolling on phones, page weight, tracking cookies before consent, a phone screenshot |
 | 🍪 **Privacy & consent** | Privacy policy link, trackers that start before consent (Google Analytics, Meta Pixel, Clarity, Hotjar…), India DPDP notice basics, privacy-friendly YouTube embeds |
 | 🌐 **Language & RTL** | `lang` is set and matches the text, `dir="rtl"` for Arabic, Urdu and Hebrew, UTF-8, `hreflang` links |
 
@@ -195,6 +200,66 @@ npx github:manishjan1811/golive-check example.com --psi-key YOUR_KEY
 > [!NOTE]
 > With `--psi`, the page address is sent to Google's PageSpeed service, which opens the page to test it. "What it sends" in the expert section lists every other request.
 
+## 📱 Real browser mode
+
+Add `--browser` and GoLive Check also opens the home page in headless Chrome, sized like a phone (412 × 915). It uses the Chrome, Edge, Chromium or Brave already on your computer, so there is still nothing to install. It needs Node.js 22 or newer.
+
+```bash
+npx github:manishjan1811/golive-check example.com --browser
+```
+
+| It checks | Why it matters |
+|---|---|
+| JavaScript errors and files that fail to load | A broken script can stop a menu, a form or the checkout |
+| Core Web Vitals (LCP, layout shift, blocking time) | Google ranks pages on these. Use `--psi` for Google's own numbers |
+| Tracking cookies set before the visitor clicks anything | The proof privacy laws (India's DPDP, the GDPR) look for |
+| Text contrast, form labels and button names after JavaScript runs | Can blind, older and low-vision visitors use the site? |
+| Does the page scroll sideways on a phone? | It feels broken on mobile |
+
+The report also shows a **phone screenshot** of the page:
+
+![The "On a phone" part of the report: a phone screenshot of the page next to the browser results](screenshots/phone.png)
+
+> [!NOTE]
+> Browser mode runs the page's scripts like a normal visitor, in a fresh, empty Chrome profile that is deleted afterwards. Scripts from polyfill.io (a domain known to serve malware) are always blocked.
+
+<br>
+
+---
+
+<br>
+
+## 🔁 Compare with last time
+
+Save the results as JSON, fix things, then compare:
+
+```bash
+npx github:manishjan1811/golive-check example.com --json before.json
+# … fix the problems …
+npx github:manishjan1811/golive-check example.com --compare before.json
+```
+
+You get **what got fixed**, **what is new** and the score change, in the terminal and at the top of the report. You can also compare two sites, for example staging with live: `--compare https://staging.example.com`.
+
+<br>
+
+---
+
+<br>
+
+## 🎨 Reports with your brand
+
+Agencies and freelancers can put their own name on the report and send it as a PDF:
+
+```bash
+npx github:manishjan1811/golive-check clientsite.com --browser \
+  --brand-name "Your Agency" --brand-logo logo.png --brand-color "#0a66c2" \
+  --brand-url https://youragency.com --prepared-for "Client Name" \
+  --no-credit --pdf client-report.pdf
+```
+
+The logo, colour and names go on the report, and `--pdf` saves an A4 PDF using Chrome.
+
 <br>
 
 ---
@@ -236,6 +301,10 @@ The job summary shows the score and the must-fix list, and each problem appears 
 | `deep` | `false` | Also run the Supabase / Firebase deep check |
 | `report` | `golive-report.html` | Where to save the HTML report |
 | `pages` | `25` | How many pages to read (`0` = only the home page) |
+| `browser` | `false` | Also run the real browser checks (Chrome is on GitHub's Ubuntu runners) |
+| `json` | | Also save every result as JSON (keep it to compare next time) |
+| `compare` | | An earlier JSON report to compare with |
+| `prepared-for` | | Client name shown on the report |
 | `prepared-by` | | Name shown on the report |
 
 Outputs: `score`, `verdict` (`ready`, `almost` or `not-ready`), `must-fix`, `should-fix` and `report`. For PageSpeed scores, add a repository secret `PAGESPEED_API_KEY` and pass it to the step with `env: PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}`.
@@ -329,29 +398,44 @@ Add `--no-color`.
 ```text
 golive-check <website> [options]
 
+Checks
   --deep                 Also test Supabase / Firebase rules found in the code (read-only)
-  --html <file>          Where to save the HTML report (default golive-report-<site>.html)
-  --no-html              Do not save an HTML report
-  --json <file>          Save every result as JSON ("-" prints JSON to stdout)
-  --md <file>            Save a short Markdown summary (good for PR comments)
-  --fail-on <level>      critical, high (default), medium, low or none
-  --only <groups>        https, domain, security, code, files, doors, cms, payments,
-                         seo, privacy, language, backend
-  --prepared-by <name>   Name shown on the HTML report
-  --pages <number>       Pages to read for All pages and Speed (default 25, 0 = home page)
+  --browser              Also open the page in headless Chrome like a phone
+  --chrome <path>        Where Chrome is, if it is not found by itself
   --psi                  Also get Google PageSpeed scores (needs a free API key)
   --psi-key <key>        PageSpeed API key (or the PAGESPEED_API_KEY variable)
+  --pages <number>       Pages to read for All pages and Speed (default 25, 0 = home page)
+  --only <groups>        https, domain, security, code, files, doors, cms, payments, seo,
+                         pages, speed, browser, a11y, privacy, language, backend
+  --offline              No outside services (osv.dev, rdap.org, wordpress.org, public
+                         DNS, links to other sites, PageSpeed)
   --max-js <number>      JavaScript files to read (default 40)
   --timeout <seconds>    Per request (default 15)
   --dns <servers>        DNS for the email checks (default 1.1.1.1,8.8.8.8; "system" = yours)
   --insecure             Keep going with a broken certificate
+
+Reports
+  --html <file>          Where to save the HTML report (default golive-report-<site>.html)
+  --no-html              Do not save an HTML report
+  --pdf <file>           Also save the report as a PDF (uses Chrome)
+  --json <file>          Save every result as JSON ("-" prints JSON to stdout)
+  --md <file>            Save a short Markdown summary (good for PR comments)
+  --compare <file|site>  Compare with an earlier JSON report, or with another site
+  --prepared-by <name>   Your name, shown on the report
+  --prepared-for <name>  Your client's name, shown on the report
+  --brand-name <name>    White-label: your agency name in place of GoLive Check
+  --brand-logo <file>    White-label: your logo (PNG, JPG, WebP or SVG, up to 400 KB)
+  --brand-color <#hex>   White-label: your brand colour
+  --brand-url <url>      White-label: your website
+  --no-credit            Leave out "Made with GoLive Check"
+  --fail-on <level>      critical, high (default), medium, low or none
   -q, --quiet            Only the score and the must-fix list
   --no-color             Turn off colours
 ```
 
 **Exit codes:** `0` nothing at the `--fail-on` level, `1` problems found, `2` could not run.
 
-**What it sends:** up to 25 page loads (`--pages`), HEAD requests to check where links go (at most 30 to other sites), the site's own JavaScript (lazy chunks too, up to `--max-js`), about 70 small requests for known files and pages, DNS lookups for the email records (through 1.1.1.1 and 8.8.8.8, so a record you just added shows at once), one renewal-date lookup on rdap.org, version lookups on api.wordpress.org for WordPress sites, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
+**What it sends:** up to 25 page loads (`--pages`), with `--browser` one full page load in Chrome (including the page's own third-party scripts), the names and versions of JavaScript libraries it finds to osv.dev, HEAD requests to check where links go (at most 30 to other sites), the site's own JavaScript (lazy chunks too, up to `--max-js`), about 70 small requests for known files and pages, DNS lookups for the email records (through 1.1.1.1 and 8.8.8.8, so a record you just added shows at once), one renewal-date lookup on rdap.org, version lookups on api.wordpress.org for WordPress sites, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
 
 **Run from a clone:**
 
@@ -359,7 +443,7 @@ golive-check <website> [options]
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 39 tests, no install needed
+npm test                       # 46 tests, no install needed
 node demo/server.js bad 4400   # a local web app full of mistakes, to try it safely
 node demo/server.js shop 4401  # a local WordPress shop full of mistakes
 ```

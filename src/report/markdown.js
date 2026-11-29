@@ -17,6 +17,14 @@ export function renderMarkdown(report) {
   out.push('|:-:|:-:|:-:|:-:|');
   out.push(`| ${counts.must} | ${counts.should} | ${counts.nice} | ${counts.passed} |`);
 
+  const c = report.comparison;
+  if (c) {
+    out.push('');
+    out.push(`**Changes ${c.sameSite ? 'since the last check' : `compared with ${c.base.host}`}:** score ${c.score.from} → ${c.score.to}${c.fixed.length ? `, ✅ ${c.fixed.length} fixed` : ''}${c.added.length ? `, ❌ ${c.added.length} new` : ''}.`);
+    for (const r of c.added.slice(0, 10)) out.push(`- ❌ New: **${r.title}**: ${r.summary}`);
+    for (const r of c.fixed.slice(0, 10)) out.push(`- ✅ Fixed: ${r.title}`);
+  }
+
   for (const [bucket, label] of [
     ['must', 'Must fix before launch'],
     ['should', 'Should fix'],
