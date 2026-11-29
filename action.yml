@@ -44,6 +44,10 @@ inputs:
     description: 'Name shown on the HTML report'
     required: false
     default: ''
+  rules-file:
+    description: 'A rules file in your repo: one "check-id<TAB>IGNORE|WARN|FAIL<TAB>(reason)" per line. IGNORE leaves a check out of the score, WARN never fails the job, FAIL always does. A * matches anything (security.*)'
+    required: false
+    default: ''
 outputs:
   score:
     description: 'Launch score from 0 to 100'

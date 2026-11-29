@@ -90,6 +90,14 @@ export function renderTerminal(report, { color = true, quiet = false, columns = 
     out.push('');
     out.push(`  ${k.yellow('Should fix:')} ${wrap(should.map((r) => r.title).join(', '), width - 16, '              ')}`);
   }
+  if (report.ignored?.length) {
+    out.push('');
+    out.push(`  ${k.dim(`Ignored by your rules file (${report.ignored.length}):`)}`);
+    for (const r of report.ignored.slice(0, 8)) out.push(k.dim(`    ${r.id}  ${r.rule.reason}`));
+    if (report.ignored.length > 8) out.push(k.dim(`    +${report.ignored.length - 8} more`));
+  }
+  const warned = report.results.filter((r) => r.status === 'fail' && r.rule?.action === 'WARN');
+  if (warned.length) out.push(k.dim(`  Never fails the job (WARN rules): ${warned.map((r) => r.id).join(', ')}`));
   const cmp = report.comparison;
   if (cmp) {
     const d = cmp.score.to - cmp.score.from;

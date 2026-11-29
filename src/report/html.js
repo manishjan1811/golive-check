@@ -319,6 +319,13 @@ export function renderHtml(report, { preparedBy = null, preparedFor = null, bran
 
   <h2>Everything we checked <span class="n">${report.results.length}</span></h2>
   <section class="card">${all}</section>
+  ${
+    report.ignored?.length
+      ? `<h2>Ignored <span class="n">${report.ignored.length}</span></h2><ul class="card nice-list">${report.ignored
+          .map((r) => `<li><b>${e(r.title)}</b><span>${e(r.id)} · ${e(r.rule.reason)} (left out of the score by your rules file)</span></li>`)
+          .join('')}</ul>`
+      : ''
+  }
 
   ${
     report.pages?.length > 1

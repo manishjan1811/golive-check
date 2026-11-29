@@ -2,7 +2,8 @@ import { parseArgs } from 'node:util';
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { relative, resolve, isAbsolute } from 'node:path';
 import { Resolver } from 'node:dns/promises';
-import { scan, ScanError, GROUPS } from './scan.js';
+import { scan, ScanError, GROUPS, summarize } from './scan.js';
+import { parseRules, applyRules, shouldFail } from './rules.js';
 import { findChrome, htmlToPdf, browserSupported } from './browser.js';
 import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
@@ -10,7 +11,7 @@ import { compareReports } from './compare.js';
 import { renderTerminal, palette } from './report/terminal.js';
 import { renderHtml } from './report/html.js';
 import { renderMarkdown } from './report/markdown.js';
-import { VERSION, LEVELS, levelAtLeast } from './util.js';
+import { VERSION, LEVELS } from './util.js';
 
 const GROUP_IDS = GROUPS.map((g) => g.id);
 
@@ -39,6 +40,8 @@ Options
   --md <file>            Save a short Markdown summary
   --fail-on <level>      Exit with code 1 when a problem at this level or worse is found:
                          critical, high (default), medium, low or none
+  --rules <file>         A rules file: one "check-id<TAB>IGNORE|WARN|FAIL<TAB>(reason)" per
+                         line to ignore a check, never fail on it, or always fail on it
   --only <groups>        Run only some groups, comma separated:
                          ${GROUP_IDS.join(', ')}
   --prepared-by <name>   Your name or company, shown on the HTML report
@@ -83,6 +86,7 @@ const OPTIONS = {
   md: { type: 'string' },
   compare: { type: 'string' },
   'fail-on': { type: 'string', default: 'high' },
+  rules: { type: 'string' },
   only: { type: 'string' },
   'prepared-by': { type: 'string' },
   'prepared-for': { type: 'string' },
@@ -146,6 +150,18 @@ export async function main(argv, io = {}) {
 
   const failOn = String(o['fail-on']).toLowerCase();
   if (![...LEVELS, 'none'].includes(failOn)) return fail(`--fail-on must be one of: ${[...LEVELS, 'none'].join(', ')}`);
+  let rules = null;
+  if (o.rules) {
+    let text;
+    try {
+      text = readFileSync(o.rules, 'utf8');
+    } catch (e) {
+      return fail(`Could not read the rules file: ${e.message}`);
+    }
+    const parsed = parseRules(text);
+    if (parsed.errors.length) return fail(`The rules file ${o.rules} has ${parsed.errors.length === 1 ? 'a mistake' : 'mistakes'}:\n    ${parsed.errors.slice(0, 10).join('\n    ')}`);
+    rules = parsed.rules;
+  }
   const only = o.only ? o.only.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) : null;
   const unknown = only?.filter((g) => !GROUP_IDS.includes(g)) || [];
   if (unknown.length) return fail(`Unknown group: ${unknown.join(', ')}. Choose from: ${GROUP_IDS.join(', ')}`);
@@ -214,6 +230,7 @@ export async function main(argv, io = {}) {
     throw e;
   }
   clear();
+  if (rules) applyRules(report, rules, summarize);
 
   if (o.compare) {
     let base = null;
@@ -235,6 +252,7 @@ export async function main(argv, io = {}) {
       }
       clear();
     }
+    if (rules) applyRules(base, rules, summarize);
     report.comparison = compareReports(base, report);
   }
 
@@ -278,5 +296,5 @@ export async function main(argv, io = {}) {
     );
   }
 
-  return report.results.some((r) => r.status === 'fail' && levelAtLeast(r.level, failOn)) ? 1 : 0;
+  return shouldFail(report, failOn) ? 1 : 0;
 }

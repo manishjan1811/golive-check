@@ -40,6 +40,22 @@ export function renderMarkdown(report) {
     });
   }
 
+  if (report.ignored?.length) {
+    out.push('');
+    out.push(`<details><summary>Ignored by your rules file (${report.ignored.length})</summary>`);
+    out.push('');
+    out.push('| Check | Reason |');
+    out.push('|---|---|');
+    for (const r of report.ignored) out.push(`| ${cell(r.title)} (\`${r.id}\`) | ${cell(r.rule.reason)} |`);
+    out.push('');
+    out.push('</details>');
+  }
+  const warned = report.results.filter((r) => r.status === 'fail' && r.rule?.action === 'WARN');
+  if (warned.length) {
+    out.push('');
+    out.push(`<sub>Never fails the job (WARN rules): ${warned.map((r) => `\`${r.id}\``).join(', ')}</sub>`);
+  }
+
   out.push('');
   out.push(`<details><summary>Everything we checked (${report.results.length})</summary>`);
   out.push('');

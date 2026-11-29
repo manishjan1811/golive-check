@@ -308,8 +308,28 @@ Job summary me score aur must-fix list dikhti hai, aur har problem ek annotation
 | `compare` | | Tulna ke liye pichli JSON report |
 | `prepared-for` | | Report pe client ka naam |
 | `prepared-by` | | Report pe dikhne wala naam |
+| `rules-file` | | Rules file: check ko ignore karo, us pe kabhi fail mat karo, ya hamesha fail karo (neeche dekho) |
 
 Outputs: `score`, `verdict` (`ready`, `almost` ya `not-ready`), `must-fix`, `should-fix` aur `report`. PageSpeed scores ke liye repository secret `PAGESPEED_API_KEY` banao aur step me `env: PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}` do.
+
+### Rules file: ignore, warn ya hamesha fail
+
+Kuch results jaane-maane risk hote hain, ya is pipeline ka kaam nahi. Repo me ek rules file rakho (har line pe ek rule, **tab** se alag, reason zaroori hai) aur Action me `rules-file:` ya command line pe `--rules` se do:
+
+```text
+# golive-rules.tsv
+security.permissions	IGNORE	(hum camera, microphone ya location use nahi karte)
+seo.*	WARN	(SEO marketing team dekhti hai)
+code.secret.*	FAIL	(leaked key pe deploy hamesha rukna chahiye)
+security.hsts	IGNORE	(sirf staging, production pe hai)	^https://staging\.
+```
+
+- `IGNORE`: score aur `fail-on` se bahar, lekin har report me **Ignored** ke neeche tumhare reason ke saath dikhta hai.
+- `WARN`: normal dikhta hai, lekin job kabhi fail nahi karta.
+- `FAIL`: ye check fail hua to job hamesha fail, `fail-on` kuch bhi ho.
+- `*` kuch bhi match karta hai (`security.*`). Check ids JSON report me hain. Exact id wildcard se jeet-ta hai.
+- Optional 4th column site address ka regex hai, taaki ek hi file staging aur production dono ke kaam aaye.
+- File me galti ho to run line number ke saath, kuch bhi check karne se pehle, ruk jaata hai.
 
 <br>
 
@@ -432,6 +452,7 @@ Reports
   --brand-url <url>      White-label: your website
   --no-credit            Leave out "Made with GoLive Check"
   --fail-on <level>      critical, high (default), medium, low or none
+  --rules <file>         Rules file: IGNORE, WARN or FAIL per check id (see GitHub Actions)
   -q, --quiet            Only the score and the must-fix list
   --no-color             Turn off colours
 ```
