@@ -33,6 +33,7 @@ a{color:var(--accent);text-underline-offset:3px}
 .hero .label{margin:0 0 4px;color:var(--muted);font-size:13px}
 .hero h1{margin:0;font-size:28px;line-height:1.2;font-weight:600;letter-spacing:-.01em;word-break:break-word}
 .hero .url{margin:4px 0 0;color:var(--text-2);word-break:break-all}
+.kind{display:inline-block;margin:12px 0 0;font-size:13px;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:2px 10px}
 .verdict{display:flex;align-items:center;gap:20px;margin-top:24px;padding-top:24px;border-top:1px solid var(--line)}
 .score{display:flex;align-items:baseline;gap:2px;font-variant-numeric:tabular-nums}
 .score .num{font-size:56px;line-height:1;font-weight:500;letter-spacing:-.03em}
@@ -222,6 +223,7 @@ export function renderHtml(report, { preparedBy = null } = {}) {
     <p class="label">Website checked</p>
     <h1>${e(report.host)}</h1>
     <p class="url mono">${e(report.url)}</p>
+    ${report.site ? `<p class="kind">${e(report.site.label)}</p>` : ''}
     <div class="verdict">
       <div class="score" aria-label="Launch score ${score} out of 100"><span class="num">${score}</span><span class="of">/100</span></div>
       <div><p class="vtext">${e(verdict.text)}</p><p class="vdetail">${e(verdict.detail)}</p></div>

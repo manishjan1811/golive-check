@@ -1,5 +1,5 @@
-import { certInfo, certProblem } from '../tls.js';
-import { baseDomain, daysUntil, formatDate, shortPath, plural } from '../util.js';
+import { certInfo, certProblem, acceptsOldTls } from '../tls.js';
+import { baseDomain, platformSuffix, daysUntil, formatDate, shortPath, plural } from '../util.js';
 
 export const group = { id: 'https', name: 'HTTPS & domain' };
 
@@ -75,6 +75,24 @@ export async function run(ctx, add) {
     });
   }
 
+  // 2b. Old TLS versions
+  if (ctx.https && cert.ok) {
+    const old = await acceptsOldTls(ctx.host, port, Math.min(ctx.opts.timeout * 1000, 8000));
+    if (old.ok) {
+      add({
+        id: 'https.old-tls',
+        title: 'Old TLS 1.0 / 1.1 turned off',
+        level: 'medium',
+        status: old.accepted ? 'fail' : 'pass',
+        summary: old.accepted
+          ? `The server still accepts ${old.protocol}, which has known weaknesses`
+          : `TLS 1.0 and 1.1 are refused${cert.protocol ? ` (it uses ${cert.protocol})` : ''}`,
+        why: 'Browsers dropped TLS 1.0 and 1.1 in 2020. Card payment rules (PCI DSS) do not allow them either.',
+        fix: 'Allow only TLS 1.2 and 1.3 in your server or CDN settings (nginx: ssl_protocols TLSv1.2 TLSv1.3;).',
+      });
+    }
+  }
+
   // 3. http:// moves to https://
   if (ctx.https && !ctx.url.port) {
     const httpUrl = `http://${ctx.url.host}${ctx.url.pathname}`;
@@ -120,7 +138,8 @@ export async function run(ctx, add) {
   // 5. www and non-www
   const base = baseDomain(ctx.host);
   let alt = null;
-  if (ctx.host === `www.${base}`) alt = base;
+  if (platformSuffix(ctx.host)) alt = null;
+  else if (ctx.host === `www.${base}`) alt = base;
   else if (ctx.host === base && !/^[\d.]+$/.test(base)) alt = `www.${base}`;
   if (alt) {
     const r = await client.request(`${ctx.url.protocol}//${alt}/`, { maxBytes: 20000, timeout: 8000 });

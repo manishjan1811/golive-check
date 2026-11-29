@@ -3,16 +3,21 @@ import { createClient, isTlsError } from './http.js';
 import { parseHTML } from './html.js';
 import { isLocalHost, WEIGHT, BUCKET, VERSION, plural } from './util.js';
 import { detectPlatform, suggestCsp, formatHeaders, PLATFORMS } from './platform.js';
+import { detectSite } from './detect.js';
 import * as https from './checks/https.js';
+import * as domain from './checks/domain.js';
 import * as security from './checks/security.js';
 import * as code from './checks/code.js';
 import * as files from './checks/files.js';
+import * as doors from './checks/doors.js';
+import * as cms from './checks/cms.js';
+import * as payments from './checks/payments.js';
 import * as seo from './checks/seo.js';
 import * as privacy from './checks/privacy.js';
 import * as language from './checks/language.js';
 import * as backend from './checks/backend.js';
 
-const MODULES = [https, security, code, files, seo, privacy, language, backend];
+const MODULES = [https, domain, security, code, files, doors, cms, payments, seo, privacy, language, backend];
 export const GROUPS = MODULES.map((m) => m.group);
 
 export class ScanError extends Error {}
@@ -108,6 +113,7 @@ function buildHeaderFix(ctx) {
 /**
  * Check one website. Returns a plain object: the results, the score and the verdict.
  * opts: { deep, only, maxJs, timeout, maxRequests, onGroup }
+ * For tests: { dns, rdapBase, wpApi } replace the real DNS resolver and public APIs.
  */
 export async function scan(input, opts = {}) {
   const o = { timeout: 15, maxRequests: 250, maxJs: 40, deep: false, only: null, onGroup: null, ...opts };
@@ -147,6 +153,7 @@ export async function scan(input, opts = {}) {
     local: isLocalHost(url.hostname),
     doc: parseHTML(page.text),
     platform: detectPlatform(page),
+    dns: o.dns || null,
     found: {
       collected: null,
       js: [],
@@ -159,6 +166,8 @@ export async function scan(input, opts = {}) {
     results: [],
   };
   ctx.notFound = await client.request(`${ctx.origin}/golive-check-missing-${randomBytes(4).toString('hex')}`, pageOpts);
+  await code.collect(ctx);
+  ctx.site = detectSite(ctx, ctx.found.js.map((f) => f.text));
 
   const groups = [];
   for (const mod of MODULES) {
@@ -187,6 +196,7 @@ export async function scan(input, opts = {}) {
     durationMs: Date.now() - startedAt.getTime(),
     requests: client.count,
     platform: { id: ctx.platform, name: PLATFORMS[ctx.platform] },
+    site: ctx.site,
     deep: o.deep,
     groups,
     results: ctx.results,

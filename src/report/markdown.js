@@ -11,7 +11,7 @@ export function renderMarkdown(report) {
   const out = [];
   out.push(`## GoLive Check: ${report.host}`);
   out.push('');
-  out.push(`**Launch score ${score}/100 · ${verdict.text}**. ${verdict.detail}.`);
+  out.push(`**Launch score ${score}/100 · ${verdict.text}**. ${verdict.detail}.${report.site ? ` Site type: ${report.site.label}.` : ''}`);
   out.push('');
   out.push('| ❌ Must fix | ⚠️ Should fix | 🔹 Nice to have | ✅ Passed |');
   out.push('|:-:|:-:|:-:|:-:|');

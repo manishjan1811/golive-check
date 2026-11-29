@@ -35,6 +35,7 @@
 One command that checks a website **before you launch it** or hand it to a client.
 It looks at the site the way a stranger, Google and an attacker would, and tells you what to fix, in plain words.
 
+- 🧭 **Knows your kind of site:** online shop, WordPress, web app or simple website, and runs the checks that matter for it
 - 🔑 **Catches the mistakes that hurt:** a public `.env` file, a Stripe or Supabase secret key inside the JavaScript, a `noindex` left over from staging, a missing privacy policy
 - 📄 **Gives you a report for your client:** one HTML file with a score, a clear list of what to fix and why
 - 🧩 **Gives copy-paste fixes for your host:** Vercel, Netlify, Cloudflare, nginx, Apache or LiteSpeed (Hostinger), Next.js and Express
@@ -118,14 +119,28 @@ Every problem gets one of three colours:
 
 ## 🔍 What it checks
 
-About 45 checks in 7 groups. Each one says what it found, why it matters, and how to fix it.
+More than 60 checks in 11 groups. Each one says what it found, why it matters, and how to fix it.
+
+First, GoLive Check works out what kind of site it is looking at, and adds the checks that matter for it:
+
+| Site type | How it knows | Extra checks |
+|---|---|---|
+| 🛒 **Online shop** | WooCommerce, Shopify, Magento, cart links, payment gateways | Test payment keys on the live site, refund / shipping / terms / contact pages, product data for Google |
+| 📝 **CMS website** | WordPress, Joomla, Drupal, Wix, Webflow, Squarespace | Old core version, old plugins and theme, usernames on show, `xmlrpc.php`, open setup page |
+| 🧪 **Web app** | Next.js, Vite, Angular, Supabase, Firebase, login pages | Keys in the JavaScript, `--deep` database rules, terms page |
+| 🌐 **Website** | Everything else | All the basics below |
+
 
 | Group | What it looks for |
 |---|---|
-| 🔒 **HTTPS & domain** | HTTPS works, certificate is valid and not expiring, `http://` moves to `https://`, `www` and non-`www` both work, no `http://` files on the page |
+| 🔒 **HTTPS & domain** | HTTPS works, certificate is valid and not expiring, old TLS 1.0 / 1.1 is off, `http://` moves to `https://`, `www` and non-`www` both work, no `http://` files on the page |
+| 📧 **Email & domain** | SPF, DMARC and DKIM (so your email does not land in spam and nobody can fake it), CAA, domain renewal date, subdomains that point to a deleted service (subdomain takeover) |
 | 🛡 **Security settings** | HSTS, Content-Security-Policy, clickjacking, nosniff, Referrer-Policy, Permissions-Policy, cookie flags, CORS, software versions, debug pages, `security.txt` |
-| 🔑 **Keys & code** | Secret keys in the HTML, the JavaScript and source maps (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys and more), `VITE_` / `NEXT_PUBLIC_` settings with secret names, public source maps, development builds, `localhost` addresses |
-| 📂 **Leaked files** | 28 risky files: `.env`, `.git`, database dumps, site backups, `wp-config.php` copies, logs, `phpinfo`, editor settings, plus folder listings |
+| 🔑 **Keys & code** | Secret keys in the HTML, the JavaScript and source maps (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys and more), `VITE_` / `NEXT_PUBLIC_` settings with secret names, public source maps, development builds, `localhost` addresses, old libraries with known bugs (jQuery, Bootstrap, AngularJS, DOMPurify…), risky third-party scripts (polyfill.io, CDN files without an integrity check) |
+| 📂 **Leaked files** | 34 risky files: `.env`, `.git`, database dumps, site backups, `wp-config.php` / Joomla / Magento config copies, logs, `phpinfo`, editor settings, plus folder listings |
+| 🚪 **Admin & API doors** | phpMyAdmin, Adminer, Spring Boot actuator, Laravel Telescope, debug consoles, Swagger / OpenAPI docs, GraphQL introspection, public admin login pages |
+| 🧩 **CMS & plugins** | WordPress core, plugin and theme versions (compared with wordpress.org), usernames on show, `xmlrpc.php`, open setup page; Joomla, Drupal and Magento version leaks |
+| 💳 **Payments & policies** | Test payment keys or sandbox on the live site (Stripe, Razorpay, PayPal, Cashfree, PhonePe, Paytm, PayU), refund / shipping / terms / contact pages, Product data with price |
 | 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, text in the HTML, h1, alt text, real 404 page, "Lorem ipsum" left behind, structured data, compression, JavaScript size |
 | 🍪 **Privacy & consent** | Privacy policy link, trackers that start before consent (Google Analytics, Meta Pixel, Clarity, Hotjar…), India DPDP notice basics, privacy-friendly YouTube embeds |
 | 🌐 **Language & RTL** | `lang` is set and matches the text, `dir="rtl"` for Arabic, Urdu and Hebrew, UTF-8, `hreflang` links |
@@ -283,7 +298,8 @@ golive-check <website> [options]
   --json <file>          Save every result as JSON ("-" prints JSON to stdout)
   --md <file>            Save a short Markdown summary (good for PR comments)
   --fail-on <level>      critical, high (default), medium, low or none
-  --only <groups>        https, security, code, files, seo, privacy, language, backend
+  --only <groups>        https, domain, security, code, files, doors, cms, payments,
+                         seo, privacy, language, backend
   --prepared-by <name>   Name shown on the HTML report
   --max-js <number>      JavaScript files to read (default 40)
   --timeout <seconds>    Per request (default 15)
@@ -294,7 +310,7 @@ golive-check <website> [options]
 
 **Exit codes:** `0` nothing at the `--fail-on` level, `1` problems found, `2` could not run.
 
-**What it sends:** one page load, its same-site JavaScript (lazy chunks too, up to `--max-js`), about 40 small requests for known files, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
+**What it sends:** one page load, its same-site JavaScript (lazy chunks too, up to `--max-js`), about 70 small requests for known files and pages, DNS lookups for the email records, one renewal-date lookup on rdap.org, version lookups on api.wordpress.org for WordPress sites, and the deep-check requests if you ask for them. Secrets are always masked in every output (`sk_live_DE…0000`).
 
 **Run from a clone:**
 
@@ -302,8 +318,9 @@ golive-check <website> [options]
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 24 tests, no install needed
-node demo/server.js bad 4400   # a local site full of mistakes, to try it safely
+npm test                       # 31 tests, no install needed
+node demo/server.js bad 4400   # a local web app full of mistakes, to try it safely
+node demo/server.js shop 4401  # a local WordPress shop full of mistakes
 ```
 
 <br>

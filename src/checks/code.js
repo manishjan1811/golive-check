@@ -40,6 +40,60 @@ export const SECRET_RULES = [
   { id: 'huggingface', name: 'Hugging Face token', re: /\b(hf_[A-Za-z0-9]{34,})\b/g, level: 'high', fix: `${ROTATE} Revoke it in Hugging Face → Settings → Access Tokens.` },
 ];
 
+const cmp = (a, b) => {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) < (pb[i] || 0) ? -1 : 1;
+  return 0;
+};
+
+// Libraries with well-known security bugs in old versions. `old(v)` is true for a risky version.
+export const LIBRARIES = [
+  { name: 'jQuery', level: 'medium', old: (v) => cmp(v, '3.5.0') < 0,
+    re: [/\/jquery[.-](\d+\.\d+\.\d+)(?:\.min|\.slim)*\.js/i, /\/jquery@(\d+\.\d+\.\d+)/i, /\/jquery\/(\d+\.\d+\.\d+)\/jquery/i, /\/jquery(?:\.min)?\.js\?ver=(\d+\.\d+\.\d+)/i, /jQuery (?:JavaScript Library )?v(\d+\.\d+\.\d+)/],
+    why: 'jQuery before 3.5.0 has known XSS bugs (CVE-2020-11022, CVE-2020-11023).' },
+  { name: 'jQuery UI', level: 'medium', old: (v) => cmp(v, '1.13.0') < 0,
+    re: [/jquery-ui[.@-](\d+\.\d+\.\d+)/i, /jqueryui\/(\d+\.\d+\.\d+)\//i, /jQuery UI - v(\d+\.\d+\.\d+)/],
+    why: 'jQuery UI before 1.13.0 has known XSS bugs (CVE-2021-41182, 41183, 41184).' },
+  { name: 'Bootstrap', level: 'low', old: (v) => cmp(v, '3.4.1') < 0 || (v.startsWith('4.') && cmp(v, '4.3.1') < 0),
+    re: [/bootstrap[@/-](\d+\.\d+\.\d+)/i, /Bootstrap v(\d+\.\d+\.\d+)/],
+    why: 'This Bootstrap version has a known XSS bug in tooltips and popovers (CVE-2019-8331).' },
+  { name: 'AngularJS', level: 'medium', old: (v) => v.startsWith('1.'),
+    re: [/angularjs\/(1\.\d+\.\d+)\//i, /\/angular@(1\.\d+\.\d+)/i, /AngularJS v(1\.\d+\.\d+)/, /angular(?:\.min)?\.js\?ver=(1\.\d+\.\d+)/i],
+    why: 'AngularJS (version 1) gets no security fixes since January 2022.' },
+  { name: 'Lodash', level: 'low', old: (v) => cmp(v, '4.17.21') < 0,
+    re: [/lodash[@/-](\d+\.\d+\.\d+)/i, /lodash\.js\/(\d+\.\d+\.\d+)\//i],
+    why: 'Lodash before 4.17.21 has known prototype-pollution and code-injection bugs.' },
+  { name: 'Moment.js', level: 'low', old: (v) => cmp(v, '2.29.4') < 0,
+    re: [/moment\.js\/(\d+\.\d+\.\d+)\//i, /\/moment@(\d+\.\d+\.\d+)/i, /\/\/! version : (\d+\.\d+\.\d+)\s*\n\/\/! authors : Tim Wood/],
+    why: 'Moment.js before 2.29.4 has known ReDoS bugs, and the library is no longer developed.' },
+  { name: 'Handlebars', level: 'medium', old: (v) => cmp(v, '4.7.7') < 0,
+    re: [/handlebars[@/.-]v?(\d+\.\d+\.\d+)/i, /@license handlebars v(\d+\.\d+\.\d+)/i],
+    why: 'Handlebars before 4.7.7 has known prototype-pollution bugs that can lead to XSS.' },
+  { name: 'DOMPurify', level: 'medium', old: (v) => cmp(v, '2.5.4') < 0 || (v.startsWith('3.') && cmp(v, '3.1.3') < 0),
+    re: [/dompurify[@/](\d+\.\d+\.\d+)/i, /DOMPurify (\d+\.\d+\.\d+)/],
+    why: 'This DOMPurify version can be bypassed (CVE-2024-45801), so it may not stop XSS.' },
+  { name: 'Vue', level: 'low', old: (v) => v.startsWith('2.'),
+    re: [/\/vue@(2\.\d+\.\d+)/i, /vue\/(2\.\d+\.\d+)\//i, /Vue\.js v(2\.\d+\.\d+)/],
+    why: 'Vue 2 reached end of life in December 2023 and gets no security fixes.' },
+];
+
+const STATIC_CDN = /^(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|unpkg\.com|code\.jquery\.com|ajax\.googleapis\.com|stackpath\.bootstrapcdn\.com|maxcdn\.bootstrapcdn\.com|cdn\.datatables\.net|ajax\.aspnetcdn\.com)$/i;
+
+/** Find old libraries in script addresses and file contents. Returns [{ lib, version, where }]. */
+export function findLibraries(sources) {
+  const out = [];
+  for (const s of sources) {
+    for (const lib of LIBRARIES) {
+      for (const re of lib.re) {
+        const m = s.text.match(re);
+        if (m && !out.some((o) => o.lib === lib && o.version === m[1])) out.push({ lib, version: m[1], where: s.label });
+      }
+    }
+  }
+  return out;
+}
+
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g;
 const GOOGLE_KEY_RE = /\b(AIza[0-9A-Za-z_-]{35})\b/g;
 const SECRET_ENV_RE = /\b((?:VITE|NEXT_PUBLIC|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|PUBLIC)_[A-Z0-9_]*(?:SECRET|PRIVATE|SERVICE_ROLE|PASSWORD|PASSWD)[A-Z0-9_]*)\b/g;
@@ -330,6 +384,63 @@ export async function run(ctx, add) {
     summary: dev || 'No development-mode code was found',
     why: 'Development builds are slow, show extra error details and sometimes expose internal files.',
     fix: 'Deploy the output of your build command (npm run build), not the dev server (npm run dev).',
+  });
+
+  // Old libraries
+  const scriptTags = ctx.doc.scripts.filter((sc) => sc.attrs.src);
+  const libSources = [{ label: 'script tags', text: scriptTags.map((sc) => sc.attrs.src).join('\n') }, ...sources];
+  const libs = findLibraries(libSources);
+  const oldLibs = libs.filter((l) => l.lib.old(l.version));
+  const worstLib = oldLibs.some((l) => l.lib.level === 'medium') ? 'medium' : 'low';
+  add({
+    id: 'code.libraries',
+    title: 'Outdated JavaScript libraries',
+    level: oldLibs.length ? worstLib : 'medium',
+    status: oldLibs.length ? 'fail' : 'pass',
+    summary: oldLibs.length
+      ? `${plural(oldLibs.length, 'library', 'libraries')} with known security bugs: ${oldLibs.map((l) => `${l.lib.name} ${l.version}`).join(', ')}`
+      : libs.length
+        ? `Found ${libs.map((l) => `${l.lib.name} ${l.version}`).join(', ')}: no known problems`
+        : `None of the ${LIBRARIES.length} libraries we track (jQuery, Bootstrap, AngularJS…) is an old version`,
+    evidence: oldLibs.map((l) => `${l.lib.name} ${l.version} in ${l.where}: ${l.lib.why}`),
+    why: 'Old libraries with public bugs are easy wins for attackers, and scanners flag them in every security audit.',
+    fix: 'Update the library (or remove it if nothing uses it). On WordPress, updating core, themes and plugins usually updates these too.',
+  });
+
+  // Third-party scripts
+  const issues = [];
+  let tpLevel = 'low';
+  for (const sc of scriptTags) {
+    let u;
+    try {
+      u = new URL(sc.attrs.src, ctx.page.url);
+    } catch {
+      continue;
+    }
+    if (/(^|\.)polyfill\.io$/i.test(u.hostname)) {
+      issues.push(`${u.hostname}: this domain was taken over in 2024 and served malware to visitors`);
+      tpLevel = 'critical';
+    } else if (u.hostname === 'cdn.tailwindcss.com') {
+      issues.push('cdn.tailwindcss.com: the Tailwind "Play CDN" is for testing only (slow, builds CSS in the browser)');
+    } else if (STATIC_CDN.test(u.hostname) && !sc.attrs.integrity) {
+      issues.push(`${u.hostname}${u.pathname}: loaded without an integrity="sha384-…" check`);
+    }
+  }
+  add({
+    id: 'code.third-party',
+    title: 'Third-party scripts',
+    level: tpLevel,
+    status: issues.length ? 'fail' : 'pass',
+    summary: issues.length
+      ? tpLevel === 'critical'
+        ? 'The page loads a script from polyfill.io, a domain known to serve malware'
+        : `${plural(issues.length, 'script')} from other sites ${issues.length === 1 ? 'needs' : 'need'} attention`
+      : 'Scripts from public CDNs use integrity checks (or there are none)',
+    evidence: issues.slice(0, 6),
+    why: 'If a CDN is hacked, every site that loads from it runs the attacker\'s code. An integrity check makes the browser refuse a changed file.',
+    fix: tpLevel === 'critical'
+      ? 'Remove polyfill.io now. Modern browsers do not need it; if you do, use Cloudflare\'s or Fastly\'s copy.'
+      : 'Add integrity="sha384-…" and crossorigin="anonymous" to scripts from public CDNs (cdnjs and jsDelivr show the value), or host the file yourself.',
   });
 
   // Test addresses left in the code

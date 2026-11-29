@@ -35,6 +35,7 @@
 Ek command, jo website ko **launch karne se pehle** (ya client ko dene se pehle) check karti hai.
 Ye site ko waise dekhta hai jaise ek anjaan visitor, Google aur ek attacker dekhega, aur simple shabdon me batata hai kya fix karna hai.
 
+- 🧭 **Site ka type pehchanta hai:** online shop, WordPress, web app ya simple website, aur usi ke hisaab se checks chalata hai
 - 🔑 **Wo galtiyan pakadta hai jo nuksaan karti hain:** public `.env` file, JavaScript ke andar Stripe ya Supabase ki secret key, staging se bacha hua `noindex`, privacy policy ka na hona
 - 📄 **Client ke liye report deta hai:** ek HTML file, jisme score hai, aur saaf list ki kya fix karna hai aur kyun
 - 🧩 **Tumhare host ke hisaab se copy-paste fix:** Vercel, Netlify, Cloudflare, nginx, Apache ya LiteSpeed (Hostinger), Next.js aur Express
@@ -118,14 +119,28 @@ Har problem ko teen me se ek rang milta hai:
 
 ## 🔍 Kya kya check hota hai
 
-7 groups me lagbhag 45 checks. Har check batata hai kya mila, kyun zaroori hai, aur kaise fix karein.
+11 groups me 60 se zyada checks. Har check batata hai kya mila, kyun zaroori hai, aur kaise fix karein.
+
+Pehle GoLive Check pehchanta hai ki site kis type ki hai, aur us type ke zaroori checks jod deta hai:
+
+| Site type | Kaise pehchanta hai | Extra checks |
+|---|---|---|
+| 🛒 **Online shop** | WooCommerce, Shopify, Magento, cart links, payment gateways | Live site pe test payment keys, refund / shipping / terms / contact pages, Google ke liye product data |
+| 📝 **CMS website** | WordPress, Joomla, Drupal, Wix, Webflow, Squarespace | Purana core version, purane plugins aur theme, dikhte usernames, `xmlrpc.php`, khula setup page |
+| 🧪 **Web app** | Next.js, Vite, Angular, Supabase, Firebase, login pages | JavaScript me keys, `--deep` database rules, terms page |
+| 🌐 **Website** | Baaki sab | Neeche ke saare basic checks |
+
 
 | Group | Kya dekhta hai |
 |---|---|
-| 🔒 **HTTPS & domain** | HTTPS chalta hai, certificate valid hai aur expire nahi ho raha, `http://` se `https://` pe jaata hai, `www` aur bina-`www` dono chalte hain, page pe koi `http://` file nahi |
+| 🔒 **HTTPS & domain** | HTTPS chalta hai, certificate valid hai aur expire nahi ho raha, purana TLS 1.0 / 1.1 band hai, `http://` se `https://` pe jaata hai, `www` aur bina-`www` dono chalte hain, page pe koi `http://` file nahi |
+| 📧 **Email & domain** | SPF, DMARC aur DKIM (taaki tumhare mail spam me na jaayein aur koi nakli mail na bhej sake), CAA, domain renewal date, deleted service ki taraf point karte subdomains (subdomain takeover) |
 | 🛡 **Security settings** | HSTS, Content-Security-Policy, clickjacking, nosniff, Referrer-Policy, Permissions-Policy, cookie flags, CORS, software versions, debug pages, `security.txt` |
-| 🔑 **Keys & code** | HTML, JavaScript aur source maps me secret keys (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys aur bhi), secret naam wali `VITE_` / `NEXT_PUBLIC_` settings, public source maps, development builds, `localhost` addresses |
-| 📂 **Leaked files** | 28 risky files: `.env`, `.git`, database dumps, site backups, `wp-config.php` ki copies, logs, `phpinfo`, editor settings, aur folder listings |
+| 🔑 **Keys & code** | HTML, JavaScript aur source maps me secret keys (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, private keys aur bhi), secret naam wali `VITE_` / `NEXT_PUBLIC_` settings, public source maps, development builds, `localhost` addresses, known bugs wali purani libraries (jQuery, Bootstrap, AngularJS, DOMPurify…), risky third-party scripts (polyfill.io, bina integrity check ki CDN files) |
+| 📂 **Leaked files** | 34 risky files: `.env`, `.git`, database dumps, site backups, `wp-config.php` / Joomla / Magento config ki copies, logs, `phpinfo`, editor settings, aur folder listings |
+| 🚪 **Admin & API doors** | phpMyAdmin, Adminer, Spring Boot actuator, Laravel Telescope, debug consoles, Swagger / OpenAPI docs, GraphQL introspection, public admin login pages |
+| 🧩 **CMS & plugins** | WordPress core, plugin aur theme versions (wordpress.org se compare), dikhte usernames, `xmlrpc.php`, khula setup page; Joomla, Drupal aur Magento ke version leaks |
+| 💳 **Payments & policies** | Live site pe test payment keys ya sandbox (Stripe, Razorpay, PayPal, Cashfree, PhonePe, Paytm, PayU), refund / shipping / terms / contact pages, price ke saath Product data |
 | 🔎 **SEO & sharing** | `noindex`, `robots.txt`, sitemap, title, description, canonical, WhatsApp / LinkedIn link preview, mobile viewport, favicon, HTML me text, h1, alt text, asli 404 page, bacha hua "Lorem ipsum", structured data, compression, JavaScript size |
 | 🍪 **Privacy & consent** | Privacy policy link, consent se pehle chalne wale trackers (Google Analytics, Meta Pixel, Clarity, Hotjar…), India DPDP notice basics, privacy-friendly YouTube embeds |
 | 🌐 **Language & RTL** | `lang` set hai aur text se match karta hai, Arabic, Urdu aur Hebrew ke liye `dir="rtl"`, UTF-8, `hreflang` links |
@@ -283,7 +298,8 @@ golive-check <website> [options]
   --json <file>          Saare results JSON me save karo ("-" se stdout pe)
   --md <file>            Chhota Markdown summary save karo (PR comments ke liye achha)
   --fail-on <level>      critical, high (default), medium, low ya none
-  --only <groups>        https, security, code, files, seo, privacy, language, backend
+  --only <groups>        https, domain, security, code, files, doors, cms, payments,
+                         seo, privacy, language, backend
   --prepared-by <name>   HTML report pe dikhne wala naam
   --max-js <number>      Kitni JavaScript files padhni hain (default 40)
   --timeout <seconds>    Har request ki time limit (default 15)
@@ -294,7 +310,7 @@ golive-check <website> [options]
 
 **Exit codes:** `0` `--fail-on` level pe kuch nahi mila, `1` problems mili, `2` chal nahi paaya.
 
-**Ye kya bhejta hai:** ek page load, usi site ki JavaScript (lazy chunks bhi, `--max-js` tak), known files ke liye lagbhag 40 chhoti requests, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
+**Ye kya bhejta hai:** ek page load, usi site ki JavaScript (lazy chunks bhi, `--max-js` tak), known files aur pages ke liye lagbhag 70 chhoti requests, email records ke liye DNS lookups, rdap.org pe ek renewal-date lookup, WordPress sites ke liye api.wordpress.org pe version lookups, aur agar maango to deep-check requests. Har output me secrets hamesha chhupe rehte hain (`sk_live_DE…0000`).
 
 **Clone karke chalao:**
 
@@ -302,8 +318,9 @@ golive-check <website> [options]
 git clone https://github.com/manishjan1811/golive-check.git
 cd golive-check
 node bin/golive-check.js example.com
-npm test                       # 24 tests, kuch install nahi karna
-node demo/server.js bad 4400   # galtiyon se bhari local site, safely try karne ke liye
+npm test                       # 31 tests, kuch install nahi karna
+node demo/server.js bad 4400   # galtiyon se bhara local web app, safely try karne ke liye
+node demo/server.js shop 4401  # galtiyon se bhari local WordPress shop
 ```
 
 <br>
