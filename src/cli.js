@@ -60,6 +60,8 @@ White-label report
   --psi                  Also get Google PageSpeed scores (Core Web Vitals). Needs a free
                          API key: --psi-key <key> or the PAGESPEED_API_KEY variable
   --max-js <number>      How many JavaScript files to read (default 40)
+  --exposures <mode>     Extra leaked-file, debug-page and installer probes: default (at most
+                         60 requests, picked for the site's stack), full (all of them) or off
   --timeout <seconds>    Time limit for each request (default 15)
   --offline              Use no outside services (osv.dev, rdap.org, wordpress.org,
                          public DNS, links to other sites, PageSpeed): only your site
@@ -93,6 +95,7 @@ const OPTIONS = {
   'brand-url': { type: 'string' },
   'no-credit': { type: 'boolean' },
   'max-js': { type: 'string' },
+  exposures: { type: 'string', default: 'default' },
   timeout: { type: 'string' },
   dns: { type: 'string' },
   offline: { type: 'boolean' },
@@ -153,6 +156,7 @@ export async function main(argv, io = {}) {
   if (!Number.isInteger(maxJs) || maxJs < 0 || maxJs > 500) return fail('--max-js must be a whole number from 0 to 500');
   const pages = o.pages === undefined ? 25 : Number(o.pages);
   if (!Number.isInteger(pages) || pages < 0 || pages > 200) return fail('--pages must be a whole number from 0 to 200');
+  if (!['default', 'full', 'off'].includes(o.exposures)) return fail('--exposures must be default, full or off');
   const timeout = o.timeout === undefined ? 15 : Number(o.timeout);
   if (!(timeout >= 1 && timeout <= 120)) return fail('--timeout must be between 1 and 120 seconds');
   const dnsServers = o.dns === undefined ? undefined : String(o.dns).trim();
@@ -206,6 +210,7 @@ export async function main(argv, io = {}) {
       browser: !!o.browser,
       offline: !!o.offline,
       chrome: o.chrome || null,
+      exposures: o.exposures,
       onGroup,
     });
   } catch (e) {
@@ -227,7 +232,7 @@ export async function main(argv, io = {}) {
     } else {
       if (live) stderr.write(`\r\x1b[2K  ${k.dim(`Checking ${o.compare} to compare…`)}`);
       try {
-        base = await scan(o.compare, { deep: false, only, maxJs, timeout, dnsServers, pages, offline: !!o.offline });
+        base = await scan(o.compare, { deep: false, only, maxJs, timeout, dnsServers, pages, offline: !!o.offline, exposures: o.exposures });
       } catch (e) {
         clear();
         if (e instanceof ScanError) return fail(`Could not check ${o.compare}: ${e.message}`);

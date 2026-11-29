@@ -24,6 +24,7 @@ import * as backend from './checks/backend.js';
 import * as quality from './checks/quality.js';
 
 const MODULES = [https, domain, security, code, files, doors, apis, cms, payments, seo, pages, speed, browser, a11y, privacy, language, backend, quality];
+MODULES.splice(MODULES.indexOf(doors) + 1, 0, await import('./checks/exposures.js')); // exposures pack (data/exposures.json)
 export const GROUPS = MODULES.map((m) => m.group);
 
 export class ScanError extends Error {}
