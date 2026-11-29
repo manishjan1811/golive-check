@@ -33,6 +33,17 @@ export function isTlsError(message) {
 export function createClient({ timeout = 15000, maxRequests = 250, userAgent = USER_AGENT } = {}) {
   let count = 0;
   const cache = new Map();
+  const watchers = [];
+  const tell = (r, method) => {
+    for (const w of watchers) {
+      try {
+        w(r, method);
+      } catch {
+        /* a watcher must never break a request */
+      }
+    }
+    return r;
+  };
   const stats = { rateLimited: 0, retried: 0, challenged: 0, forbidden: 0, timeouts: 0, failed: 0 };
 
   async function send(url, opts) {
@@ -90,7 +101,7 @@ export function createClient({ timeout = 15000, maxRequests = 250, userAgent = U
           location = null;
         }
       }
-      return {
+      return tell({
         url,
         status: res.status,
         headers: h,
@@ -102,7 +113,7 @@ export function createClient({ timeout = 15000, maxRequests = 250, userAgent = U
         location,
         ttfb,
         ms: Date.now() - started,
-      };
+      }, method);
     } catch (e) {
       const error = errorText(e);
       if (error === 'timed out') stats.timeouts++;
@@ -150,6 +161,10 @@ export function createClient({ timeout = 15000, maxRequests = 250, userAgent = U
     request,
     follow,
     stats,
+    /** Call fn(response, method) for every answer from now on (used to look at error pages). */
+    watch(fn) {
+      watchers.push(fn);
+    },
     get count() {
       return count;
     },

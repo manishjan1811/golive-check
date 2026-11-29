@@ -55,7 +55,16 @@ function badSite(req, res, host) {
     case '/assets/vendor-demo.js':
       return send(200, 'application/javascript', 'export function createClient(u,k){return{from(){return{select(){}}},storage:{from(){return{list(){}}}}}}');
     case '/assets/chunk-lazy.js':
-      return send(200, 'application/javascript', 'export const cfg={name:"VITE_SUPABASE_SERVICE_ROLE_KEY",api:"http://localhost:8000/api"};fetch("/api/config");fetch("/api/users");fetch("/api/orders/cancel");export const logIn=(b)=>fetch("/api/auth/login",{method:"POST",body:b});');
+      return send(200, 'application/javascript', 'export const cfg={name:"VITE_SUPABASE_SERVICE_ROLE_KEY",api:"http://localhost:8000/api"};fetch("/api/config");fetch("/api/users");fetch("/api/orders/cancel");fetch("/api/products/search");export const logIn=(b)=>fetch("/api/auth/login",{method:"POST",body:b});');
+    case '/api/products/search':
+      // An API error that shows the database error and where the code lives.
+      return send(500, 'application/json', JSON.stringify({ error: "ER_PARSE_ERROR: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1", stack: 'Error: ER_PARSE_ERROR\n    at Query.run (/srv/shop/src/db.js:41:13)' }));
+    case '/manager/html':
+      // Tomcat Manager behind a password prompt on plain http://
+      return send(401, 'text/html', '<html><head><title>401 Unauthorized</title></head><body><h1>401 Unauthorized</h1><p>You are not authorized to view this page. Check the roles in conf/tomcat-users.xml (Apache Tomcat).</p></body></html>', { 'www-authenticate': 'Basic realm="Tomcat Manager Application"' });
+    case '/ghost/api/admin/authentication/setup/':
+      // A Ghost blog whose setup was never finished.
+      return send(200, 'application/json', JSON.stringify({ setup: [{ status: false }] }));
     case '/config.json':
       // Database settings in a public file (the "Open database" check).
       return send(200, 'application/json', JSON.stringify({ production: { username: 'shop_admin', password: FAKE.dbPass, database: 'shop_prod', host: 'mysql.shop-demo.example', dialect: 'mysql' } }));

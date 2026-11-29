@@ -1,4 +1,9 @@
 // Admin panels, API maps, debug consoles and login pages at addresses every bot tries.
+//
+// The product signatures in PANELS are adapted from nuclei-templates
+// (github.com/projectdiscovery/nuclei-templates: http/exposed-panels and
+// http/misconfiguration/installer), Copyright ProjectDiscovery, Inc., MIT License.
+// GoLive Check only reads these pages with GET. It never tries to log in.
 import { NOTES, pool, plural, resolveUrl } from '../util.js';
 import { collect } from './code.js';
 import { UNSAFE } from '../crawl.js';
@@ -38,15 +43,42 @@ const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
 // Login API addresses written in the site's own code. Only endpoint-style paths, never a bare "/login".
 const LOGIN_IN_CODE = /["'`](\/(?:(?:api|rest)\/(?:v\d+\/)?)?(?:(?:auth|account|accounts|user|users|session|sessions|identity)\/){1,2}(?:login|signin|sign-in|sign_in|authenticate)|\/(?:api|rest)\/(?:v\d+\/)?(?:login|signin|sign-in|sign_in|authenticate))["'`?]/gi;
 
+// Token endpoints log people in too (OAuth password grant). Only trusted from the site's own
+// API docs: in JavaScript, "/oauth/token" is usually a login provider's address, not this site's.
+const TOKEN_ENDPOINT = /^\/(?:(?:api|rest)\/(?:v\d+\/)?)?(?:auth|oauth2?|connect)\/token\/?$/i;
+
 /** Login operations listed in an OpenAPI / Swagger file (works on a cut-off file too). */
 export function loginsInApiDocs(text) {
   const out = [];
   for (const m of String(text).matchAll(/"(\/[^"\s]{1,120})"\s*:\s*\{\s*"(get|post|put|patch)"/gi)) {
     const path = m[1].replace(/\/+$/, '') || '/';
-    if (isDefaultLogin(path) && !out.some((o) => o.path === path)) out.push({ path, method: m[2].toUpperCase() });
+    if ((isDefaultLogin(path) || TOKEN_ENDPOINT.test(path)) && !out.some((o) => o.path === path)) out.push({ path, method: m[2].toUpperCase() });
   }
   return out;
 }
+
+// ---------- Product admin pages ----------
+const typeOf = (r) => r.headers['content-type'] || '';
+// [path ('/' = the home page we already have), product, kind, level, test, statuses]
+// kind: setup = anyone can create the first admin; account = ships with a default account;
+// open = no login at all; panel = admin login page; login = adds to "Login at a default address".
+export const PANELS = [
+  ['/ghost/api/admin/authentication/setup/', 'Ghost', 'setup', 'critical', (r) => /json/i.test(typeOf(r)) && /"setup"\s*:\s*\[\s*\{\s*"status"\s*:\s*false/.test(r.text)],
+  ['/setup', 'Metabase', 'setup', 'critical', (r) => /<title>\s*metabase\s*<\/title>/i.test(r.text) && r.text.includes('"has-user-setup":false') && r.text.includes('_metabaseBootstrap')],
+  ['/', 'Strapi', 'setup', 'critical', (r) => r.text.includes('Welcome to your Strapi app') && /create the first administrat(?:or|ion)/i.test(r.text)],
+  ['/installation/index.php', 'Joomla', 'setup', 'critical', (r) => /html/i.test(typeOf(r)) && r.text.includes('Joomla! Web Installer') && r.text.includes('Configuration')],
+  ['/login', 'Grafana', 'account', 'medium', (r) => r.text.includes('<title>Grafana</title>'), 'Grafana ships with the account admin / admin.'],
+  ['/login', 'Jenkins', 'account', 'medium', (r) => /j_(?:spring|acegi)_security_check/.test(r.text) && (!!r.headers['x-jenkins'] || /resURL=|data-rooturl/.test(r.text)), 'A Jenkins admin account can run any code on the build server, so weak passwords are tried first.'],
+  ['/manager/html', 'Tomcat Manager', 'account', 'high', (r) => /tomcat-users\.xml/.test(r.text) && /tomcat/i.test(r.text), 'Tomcat Manager is often set up with tomcat / tomcat or admin / admin, and it can deploy code to the server.', [200, 401]],
+  ['/login', 'MinIO Console', 'account', 'high', (r) => /<title>\s*MinIO Console\s*<\/title>/i.test(r.text), 'MinIO ships with the account minioadmin / minioadmin.'],
+  ['/sessions/new', 'SonarQube', 'account', 'medium', (r) => /<title>\s*SonarQube/i.test(r.text), 'SonarQube ships with the account admin / admin.'],
+  ['/', 'RabbitMQ Management', 'account', 'medium', (r) => /<title>\s*RabbitMQ Management/i.test(r.text), 'RabbitMQ ships with the account guest / guest.'],
+  ['/project/default', 'Supabase Studio', 'open', 'high', (r) => /html/i.test(typeOf(r)) && r.text.includes('<title>Supabase') && r.text.includes('Supabase Studio')],
+  ['/_/', 'PocketBase admin', 'panel', 'medium', (r) => /<title>\s*PocketBase/i.test(r.text)],
+  ['/admin/login/', 'Django admin', 'login', 'low', (r) => /Django administration|django-admin-interface/i.test(r.text)],
+  ['/admin/auth/login', 'Strapi admin', 'login', 'low', (r) => /<title>\s*Strapi Admin/i.test(r.text)],
+];
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 export async function run(ctx, add) {
   const { client, origin } = ctx;
@@ -66,18 +98,25 @@ export async function run(ctx, add) {
     if (!u || UNSAFE.test(u) || new URL(u).origin !== origin || !isDefaultLogin(new URL(u).pathname)) continue; // never a logout link
     if (!loginUrls.some((x) => new URL(x).pathname.toLowerCase() === new URL(u).pathname.toLowerCase())) loginUrls.push(u);
   }
-  const [res, docs, gr, lr] = await Promise.all([
+  const panelPaths = [...new Set(PANELS.map((p) => p[0]).filter((p) => p !== '/'))];
+  const introspect = 'query { __schema { queryType { name } } }';
+  const [res, docs, gr, lr, pr] = await Promise.all([
     pool(DOORS, 6, ([path]) => get(path, path.includes('heapdump') ? { maxBytes: 64 } : {})),
     pool(API_DOCS, 6, (p) => get(p, { maxBytes: 3_000_000 })),
-    pool(gql, 3, (p) =>
-      get(p, {
+    // GraphQL: ask with GET first; POST only when the server does not answer GET queries.
+    pool(gql, 3, async (p) => {
+      const viaGet = await get(`${p}?query=${encodeURIComponent(introspect)}`, { headers: { accept: 'application/json', 'apollo-require-preflight': 'true' }, maxBytes: 20000 });
+      if (viaGet.status === 200 && /"__schema"\s*:\s*\{/.test(viaGet.text)) return Object.assign(viaGet, { via: 'GET' });
+      const viaPost = await get(p, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ query: 'query { __schema { queryType { name } } }' }),
+        body: JSON.stringify({ query: introspect }),
         maxBytes: 20000,
-      }),
-    ),
+      });
+      return Object.assign(viaPost, { via: 'POST' });
+    }),
     pool(loginUrls, 4, (u) => client.follow(u, { maxBytes: 200_000 })),
+    pool(panelPaths, 4, (p) => client.follow(origin + p, { maxBytes: 200_000 })),
   ]);
 
   const open = DOORS.map((d, i) => [d, res[i]]).filter(([d, r]) => (r.status === 200 || r.status === 206) && d[3](r));
@@ -117,6 +156,7 @@ export async function run(ctx, add) {
     level: 'medium',
     status: intro.length ? 'fail' : 'pass',
     summary: intro.length ? `Anyone can download your whole GraphQL schema from ${origin}${intro[0]}` : `Introspection is off, or no GraphQL endpoint was found (tried ${plural(gql.length, 'path')})`,
+    evidence: intro.map((p) => `${origin}${p} answered a schema query sent with ${gr[gql.indexOf(p)].via}`),
     why: 'Introspection lists every query, mutation and field, including admin-only ones.',
     fix: 'Turn off introspection in production (for Apollo Server: introspection: false).',
   });
@@ -143,6 +183,32 @@ export async function run(ctx, add) {
     if (!isDefaultLogin(path) && !isDefaultLogin(p)) return;
     note(path, path === p || path === p.replace(/\/$/, '') ? `login form${i >= LOGIN_PROBES.length ? ', linked from the home page' : ''}` : `login form, opened from ${p}`);
   });
+  // Product admin pages
+  const softNotFound = ctx.notFound?.status === 200 ? ctx.notFound.text : null;
+  for (const [path, product, kind, level, test, why = '', statuses = [200]] of PANELS) {
+    const r = path === '/' ? ctx.page : pr[panelPaths.indexOf(path)].final;
+    if (!r || !statuses.includes(r.status) || !r.text || (path !== '/' && r.text === softNotFound)) continue;
+    let u;
+    try {
+      u = new URL(r.url);
+    } catch {
+      continue;
+    }
+    if (u.origin !== origin || !test(r)) continue;
+    const where = `${origin}${path === '/' ? '/' : u.pathname}`;
+    if (kind === 'login') {
+      note(u.pathname, `${product} login`);
+      continue;
+    }
+    const text = {
+      setup: { title: `${product} setup is not finished`, summary: `Anyone can open ${where} and create the first admin account`, why: 'The first person to finish the setup becomes the admin, with full control of the site and its data.', fix: `Finish the ${product} setup now (create your admin account), or block the setup address until you do.` },
+      account: { title: `${product} login is public`, summary: `${where}: ${why} GoLive Check did not try to log in.`, why: `${why} Bots try default and common passwords on these pages all day.`, fix: 'Change any default password, turn on 2FA if the product has it, and allow this page only from your own IP address or VPN.' },
+      open: { title: `${product} is open to anyone`, summary: `${where} opens the ${product} dashboard without a login`, why: 'The dashboard can read, change and delete everything in the database.', fix: `Put ${product} behind a login (or basic authentication) and allow it only from your own IP address or VPN.` },
+      panel: { title: `${product} panel is public`, summary: `The ${product} login page is open at ${where}`, why: 'An admin panel at its usual address is the first place password-guessing bots try.', fix: 'Use a long unique admin password and allow this page only from your own IP address or VPN.' },
+    }[kind];
+    add({ id: `doors.${kind === 'setup' ? 'setup-' : ''}${slug(product)}`, level, status: 'fail', evidence: [`${where} (${r.status})`], ...text });
+  }
+
   for (const d of openDocs) {
     const i = API_DOCS.indexOf(d);
     for (const l of loginsInApiDocs(docs[i].text)) note(l.path, `${l.method} in the public API docs ${d}`);

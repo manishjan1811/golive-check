@@ -1,5 +1,10 @@
+// Security headers, cookies, CORS, versions, debug pages and security.txt.
+//
+// The database error signatures marked "ZAP" below are adapted from OWASP ZAP's
+// application_errors.xml and InsecureAuthenticationScanRule (github.com/zaproxy/zap-extensions),
+// Copyright The ZAP Development Team, Apache License 2.0. See THIRD_PARTY_NOTICES.md.
 import { meta } from '../html.js';
-import { NOTES, plural } from '../util.js';
+import { NOTES, plural, shortPath } from '../util.js';
 
 export const group = { id: 'security', name: 'Security settings' };
 
@@ -33,16 +38,23 @@ const SENSITIVE_COOKIE = /sess|^sid$|auth|token|jwt|login|remember|connect\.sid/
 // Cookies set by load balancers, CDNs and bot checks. They hold no login, so a missing flag matters less.
 export const INFRA_COOKIE = /^(AWSALB|AWSALBCORS|AWSALBTG|AWSALBTGCORS|AWSELB|AWSELBCORS|__cf_bm|_cfuvid|cf_clearance|__cfruid|ARRAffinity|ARRAffinitySameSite|BIGipServer.*|TS01[0-9a-f]*|incap_ses_.*|visid_incap_.*|nlbi_.*|ak_bmsc|bm_sv|_abck|bm_sz|SERVERID|ROUTEID|X-Mapping-.*)$/;
 
-const DEBUG_SIGNS = [
+export const DEBUG_SIGNS = [
   [/Traceback \(most recent call last\)/, 'a Python error trace'],
   [/you have <code>DEBUG = True<\/code>|DEBUG = True in your Django settings/, 'the Django debug page'],
   [/Werkzeug Debugger|werkzeug\.exceptions/, 'the Flask (Werkzeug) debugger'],
   [/Whoops! There was an error|laravel\/framework\/src|Symfony\\Component\\[A-Z]/, 'the Laravel / Symfony debug page'],
-  [/<b>(?:Fatal error|Warning|Parse error|Notice|Deprecated)<\/b>:[^\n]{0,300}? on line <b>\d+/i, 'a PHP error message'],
+  [/<b>(?:Fatal error|Warning|Parse error|Notice|Deprecated)<\/b>:[\s\S]{0,500}? on line <b>\d+/i, 'a PHP error message'],
   [/at [\w.$<>]+ \((?:\/|[A-Z]:\\)[^)\n]*node_modules[^)\n]*\)/, 'a Node.js error trace'],
-  [/Server Error in '\/' Application|ASP\.NET is configured to show verbose error/, 'the ASP.NET error page'],
+  // Only the detailed ASP.NET page: the safe one ("Runtime Error", "Trace Error") starts with the same heading.
+  [/Server Error in '[^'\n]*' Application[\s\S]{0,5000}?(?:Exception Details:|Stack Trace:|Source Error:)|ASP\.NET is configured to show verbose error/, 'the ASP.NET error page'],
   [/ActionController::RoutingError|Rails\.root:/, 'the Rails debug page'],
   [/Unhandled Runtime Error|webpack-internal:\/\//, 'the Next.js development error overlay'],
+  // Database error messages (ZAP)
+  [/You have an error in your SQL syntax|Unknown database '[^'\n]{0,80}'|Table '[^'\n]{0,80}' doesn't exist|supplied argument is not a valid MySQL result/, 'a MySQL error message'],
+  [/ORA-\d{4,5}:\s/i, 'an Oracle database error message'],
+  [/pg_query\(\)[:]*\squery\sfailed:\serror:\s|unterminated quoted string at or near|Warning: pg_connect\(\): Unable to connect to PostgreSQL server/i, 'a PostgreSQL error message'],
+  [/Microsoft OLE DB Provider for (?:ODBC Drivers|SQL Server)|ODBC SQL Server Driver|Unclosed quotation mark before the character string/, 'a Microsoft SQL Server error message'],
+  [/Exception report[\s\S]{0,3000}?message[\s\S]{0,3000}?description[\s\S]{0,3000}?exception/i, 'the Tomcat error page'],
 ];
 
 export async function run(ctx, add) {
@@ -279,23 +291,7 @@ export async function run(ctx, add) {
     });
   }
 
-  // 10. Debug details on error pages
-  let debug = null;
-  for (const [re, name] of DEBUG_SIGNS) {
-    if (re.test(ctx.notFound?.text || '') || re.test(ctx.page.text)) {
-      debug = name;
-      break;
-    }
-  }
-  add({
-    id: 'security.debug',
-    title: 'Debug details on error pages',
-    level: 'high',
-    status: debug ? 'fail' : 'pass',
-    summary: debug ? `A page shows ${debug}` : 'Error pages do not show code or debug details',
-    why: 'Debug pages show file paths, code and sometimes passwords. Production sites must hide them.',
-    fix: 'Turn off debug mode in production (DEBUG=False, APP_DEBUG=false, display_errors=Off, NODE_ENV=production).',
-  });
+  // 10. Debug details on error pages: see finish(), which also reads every error answer.
 
   // 11. security.txt
   const st = await ctx.client.request(`${ctx.origin}/.well-known/security.txt`, { maxBytes: 20000 });
@@ -311,4 +307,57 @@ export async function run(ctx, add) {
     why: 'It tells security researchers how to report a bug to you privately, instead of posting it publicly.',
     fix: 'Create /.well-known/security.txt with two lines: "Contact: mailto:security@yourdomain" and "Expires:" with a date up to one year ahead.',
   });
+}
+
+/** Debug details and password prompts, looked for in every answer the checks got. */
+export async function finish(ctx, add) {
+  const seen = ctx.seen || { errors: [], auth: [] };
+  const sameHost = (u) => {
+    try {
+      return new URL(u).hostname === ctx.host;
+    } catch {
+      return false;
+    }
+  };
+
+  // 10. Debug details: the home page, the "page not found" answer and other error answers
+  // (not other 404s, not JavaScript or CSS files).
+  const pages = [
+    { url: ctx.page.url, status: ctx.page.status, text: ctx.page.text },
+    ...(ctx.notFound?.text ? [{ url: ctx.notFound.url, status: ctx.notFound.status, text: ctx.notFound.text }] : []),
+    ...seen.errors.filter((e) => sameHost(e.url) && e.status !== 404 && !/javascript|css|image|font/i.test(e.type)),
+  ];
+  const hits = [];
+  const done = new Set();
+  for (const p of pages) {
+    if (done.has(p.url)) continue;
+    done.add(p.url);
+    const sign = DEBUG_SIGNS.find(([re]) => re.test(p.text));
+    if (sign) hits.push({ p, name: sign[1] });
+  }
+  add({
+    id: 'security.debug',
+    title: 'Debug details on error pages',
+    level: 'high',
+    status: hits.length ? 'fail' : 'pass',
+    summary: hits.length ? `A page shows ${hits[0].name}` : `Error pages do not show code or debug details (checked ${plural(done.size, 'answer')})`,
+    evidence: hits.slice(0, 5).map((h) => `${shortPath(h.p.url)}${h.p.status >= 400 ? ` (error ${h.p.status})` : ''}: ${h.name}`),
+    why: 'Debug pages and database errors show file paths, code, table names and sometimes passwords. Production sites must hide them.',
+    fix: 'Turn off debug mode in production (DEBUG=False, APP_DEBUG=false, display_errors=Off, NODE_ENV=production) and show a plain error page instead of the database error.',
+  });
+
+  // 12. Password prompts (Basic / Digest) on plain http:// (ZAP)
+  const insecure = seen.auth.filter((a) => sameHost(a.url) && a.url.startsWith('http:') && /\b(basic|digest)\b/i.test(a.auth));
+  if (insecure.length) {
+    add({
+      id: 'security.basic-auth',
+      title: 'Password prompt without HTTPS',
+      level: 'high',
+      status: 'fail',
+      summary: `The browser asks for a password over plain http://, so it travels unencrypted (${insecure[0].auth.split(/[\s,]/)[0]})`,
+      evidence: [...new Set(insecure.map((a) => `${shortPath(a.url)}: WWW-Authenticate: ${a.auth.slice(0, 80)}`))].slice(0, 5),
+      why: 'Basic authentication only encodes the password (base64), and Digest is weak too. Anyone on the same Wi-Fi or network can read it.',
+      fix: 'Serve this page only over HTTPS (redirect http:// to https://), and prefer a normal login form or SSO over Basic authentication.',
+    });
+  }
 }

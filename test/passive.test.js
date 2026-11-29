@@ -6,9 +6,10 @@ import http from 'node:http';
 import { startDemo, FAKE } from '../demo/server.js';
 import { scan } from '../src/scan.js';
 import { parseHTML } from '../src/html.js';
-import { findServerPaths, isListing, listingEntries, folderCandidates } from '../src/checks/files.js';
+import { findServerPaths, isListing, listingEntries, folderCandidates, listingMatches } from '../src/checks/files.js';
 import { isDefaultLogin, loginsInApiDocs } from '../src/checks/doors.js';
 import { dbConfigs, describeDbUrl, internalDbHost } from '../src/checks/apis.js';
+import { DEBUG_SIGNS } from '../src/checks/security.js';
 
 const j = (...p) => p.join('');
 
@@ -102,7 +103,7 @@ test('the bad demo fails all four, with evidence', () => {
 
   const paths = get(badReport, 'files.paths');
   assert.equal(paths.status, 'fail');
-  assert.deepEqual(paths.evidence, ['/info.php (error 500): /var/www/shop/info.php']);
+  assert.ok(paths.evidence.includes('/info.php (error 500): /var/www/shop/info.php'));
 
   const db = get(badReport, 'api.database');
   assert.equal(db.status, 'fail');
@@ -229,4 +230,132 @@ test('a database address in the HTML is found with or without the code check, an
   } finally {
     await s.close();
   }
+});
+
+// ---------- every answer is looked at: error pages, crawled pages, password prompts ----------
+test('listing signs only count in the right kind of answer, for the folder asked for', () => {
+  assert.ok(!isListing('var t="<title>Index of /a/</title>"', 'application/javascript'), 'text inside a JavaScript file');
+  assert.ok(isListing('<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>b</Name><Contents><Key>backup.sql</Key></Contents></ListBucketResult>', 'application/xml'), 'storage bucket');
+  assert.deepEqual(listingEntries('<ListBucketResult><Contents><Key>backup.sql</Key></Contents><Contents><Key>a/b.png</Key></Contents></ListBucketResult>'), ['backup.sql', 'a/b.png']);
+  assert.ok(listingMatches('<title>Index of /vendor/</title>', '/vendor/'));
+  assert.ok(listingMatches('<title>Index of /vendor/</title>', '/static/vendor/'), 'a proxy may add a prefix');
+  assert.ok(!listingMatches('<title>Index of /images/</title>', '/uploads/'), 'a listing of another folder');
+});
+
+test('in other error answers a path needs a file name, an error word or a key like "stack"', () => {
+  assert.deepEqual(findServerPaths('{"docs":"/usr/share/doc/api"}', { strict: true }), []);
+  assert.deepEqual(findServerPaths('{"location":"/usr/src/app/dist"}', { strict: true }), ['/usr/src/app/dist']);
+  assert.deepEqual(findServerPaths('{"message":"see /var/www/app/x.php"}', { strict: true }), ['/var/www/app/x.php']);
+  assert.deepEqual(findServerPaths('Moved to https://cdn.example/var/www/x.php', { strict: true }), [], 'web addresses are removed first');
+});
+
+test('the bad demo: database error and server path in an API error, password prompt on http, setup and Tomcat Manager', () => {
+  const debug = get(badReport, 'security.debug');
+  assert.equal(debug.status, 'fail');
+  assert.ok(debug.evidence.includes('/api/products/search (error 500): a MySQL error message'));
+  assert.ok(get(badReport, 'files.paths').evidence.includes('/api/products/search (error 500): /srv/shop/src/db.js'));
+  const auth = get(badReport, 'security.basic-auth');
+  assert.equal(auth.status, 'fail');
+  assert.equal(auth.level, 'high');
+  assert.deepEqual(auth.evidence, ['/manager/html: WWW-Authenticate: Basic realm="Tomcat Manager Application"']);
+  const tomcat = get(badReport, 'doors.tomcat-manager');
+  assert.equal(tomcat.status, 'fail');
+  assert.match(tomcat.summary, /GoLive Check did not try to log in/);
+  assert.equal(get(badReport, 'doors.setup-ghost').level, 'critical');
+  for (const id of ['security.debug', 'security.basic-auth', 'doors.tomcat-manager', 'doors.setup-ghost']) assert.equal(get(goodReport, id)?.status ?? 'pass', 'pass', id);
+});
+
+test('a folder listing found by the crawler, and a storage bucket that lists its files', async () => {
+  const s = await server((req, res) => {
+    const path = new URL(req.url, 'http://x').pathname;
+    if (path === '/') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      return res.end('<!doctype html><html lang="en"><head><title>Shop</title></head><body><h1>Shop</h1><a href="/downloads/">Price lists</a></body></html>');
+    }
+    if (path === '/downloads/') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      return res.end('<html><head><title>Index of /downloads/</title></head><body><h1>Index of /downloads/</h1><a href="../">../</a><a href="prices-2026.xlsx">prices-2026.xlsx</a></body></html>');
+    }
+    res.writeHead(404, { 'content-type': 'text/html' });
+    return res.end('<h1>Not found</h1>');
+  });
+  const bucket = await server((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/xml' });
+    res.end('<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>shop-assets</Name><Contents><Key>backup.sql</Key></Contents></ListBucketResult>');
+  });
+  try {
+    const r = await scan(s.url, { timeout: 5, pages: 3, only: ['files', 'pages'] });
+    assert.deepEqual(r.results.find((x) => x.id === 'files.listing').evidence, [`${s.url}/downloads/ (1 entry: prices-2026.xlsx)`]);
+    const b = await scan(bucket.url, { timeout: 5, pages: 0, only: ['files'] });
+    assert.deepEqual(b.results.find((x) => x.id === 'files.listing').evidence, [`${bucket.url}/ (storage bucket listing) (1 entry: backup.sql)`]);
+  } finally {
+    await s.close();
+    await bucket.close();
+  }
+});
+
+test('GraphQL introspection is asked with GET first, and POST is not sent when GET works', async () => {
+  const methods = [];
+  const s = await server((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/graphql') methods.push(req.method);
+    if (u.pathname === '/graphql' && req.method === 'GET' && u.searchParams.get('query')?.includes('__schema')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end('{"data":{"__schema":{"queryType":{"name":"Query"}}}}');
+    }
+    res.writeHead(404, { 'content-type': 'text/html' });
+    return res.end('<h1>Not found</h1>');
+  });
+  try {
+    const r = await scan(s.url, { timeout: 5, pages: 0, only: ['doors'] });
+    const g = r.results.find((x) => x.id === 'doors.graphql');
+    assert.equal(g.status, 'fail');
+    assert.deepEqual(g.evidence, [`${s.url}/graphql answered a schema query sent with GET`]);
+    assert.deepEqual(methods, ['GET']);
+  } finally {
+    await s.close();
+  }
+});
+
+test('product pages: found by their signature, never on a catch-all page', async () => {
+  const grafana = '<!doctype html><html lang="en"><head><title>Grafana</title></head><body><div id="reactRoot"></div></body></html>';
+  const real = await server((req, res) => {
+    const path = new URL(req.url, 'http://x').pathname;
+    res.writeHead(path === '/login' || path === '/' ? 200 : 404, { 'content-type': 'text/html' });
+    res.end(path === '/login' || path === '/' ? grafana : '<h1>Not found</h1>');
+  });
+  const catchAll = await server((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(grafana); // the same page on every address
+  });
+  try {
+    const r = await scan(real.url, { timeout: 5, pages: 0, only: ['doors'] });
+    const g = r.results.find((x) => x.id === 'doors.grafana');
+    assert.equal(g?.status, 'fail');
+    assert.equal(g.level, 'medium');
+    assert.match(g.summary, /admin \/ admin\. GoLive Check did not try to log in\./);
+    const c = await scan(catchAll.url, { timeout: 5, pages: 0, only: ['doors'] });
+    assert.equal(c.results.find((x) => x.id === 'doors.grafana'), undefined, 'the same page is shown for every address');
+  } finally {
+    await real.close();
+    await catchAll.close();
+  }
+});
+
+test('API docs: token endpoints count as logins; JavaScript "/oauth/token" does not', () => {
+  assert.deepEqual(loginsInApiDocs('{"paths":{"/oauth/token":{"post":{}},"/api/auth/token":{"post":{}},"/api/tokens":{"get":{}}}}').map((l) => l.path), ['/oauth/token', '/api/auth/token']);
+  assert.ok(!isDefaultLogin('/oauth/token'), 'not from code or links');
+});
+
+test('debug signs: the detailed ASP.NET page counts, its safe "remote users cannot see this" pages do not', () => {
+  const sign = (t) => DEBUG_SIGNS.find(([re]) => re.test(t))?.[1] || null;
+  const safeTrace = "<h1>Server Error in '/' Application.<hr></h1><h2><i>Trace Error</i></h2><b>Description: </b>The current trace settings prevent trace.axd from being viewed remotely (for security reasons).";
+  const safeRuntime = "<h1>Server Error in '/' Application.</h1><h2><i>Runtime Error</i></h2><b>Description: </b>The current custom error settings for this application prevent the details of the application error from being viewed remotely.";
+  const detailed = "<h1>Server Error in '/' Application.</h1><h2><i>Object reference not set to an instance of an object.</i></h2><b> Exception Details: </b>System.NullReferenceException<br><b>Stack Trace:</b> <pre>[NullReferenceException] Shop.Cart.Load()</pre>";
+  assert.equal(sign(safeTrace), null);
+  assert.equal(sign(safeRuntime), null);
+  assert.equal(sign(detailed), 'the ASP.NET error page');
+  assert.equal(sign("<p>You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1</p>"), 'a MySQL error message');
+  assert.equal(sign('ORA-00933: SQL command not properly ended'), 'an Oracle database error message');
+  assert.equal(sign('<p>Our database runs on Oracle and MySQL.</p>'), null);
 });
