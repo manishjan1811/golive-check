@@ -288,7 +288,7 @@ export async function run(ctx, add) {
     id: 'seo.alt',
     title: 'Image alt text',
     level: 'low',
-    status: noAlt.length ? 'fail' : 'pass',
+    status: !imgs.length ? 'skip' : noAlt.length ? 'fail' : 'pass',
     summary: !imgs.length ? 'No images in the HTML' : noAlt.length ? `${noAlt.length} of ${plural(imgs.length, 'image')} ${noAlt.length === 1 ? 'has' : 'have'} no alt text` : imgs.length === 1 ? 'The image has alt text' : `All ${imgs.length} images have alt text`,
     evidence: noAlt.slice(0, 5).map((t) => t.attrs.src || '(no src)'),
     why: 'Blind visitors hear the alt text, and Google uses it to understand images.',

@@ -189,8 +189,11 @@ export const INSPECT = `(() => {
   const fields = [...document.querySelectorAll('input, select, textarea')].filter((el) => !['hidden', 'submit', 'button', 'reset', 'image'].includes((el.type || '').toLowerCase()) && vis(el));
   const unlabeled = fields.filter((el) => !(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !byIds(el.getAttribute('aria-labelledby')) && !el.title)
     .map((el) => desc(el) + (el.name ? '[name=' + el.name + ']' : '') + (el.placeholder ? ' (placeholder only: "' + el.placeholder.slice(0, 30) + '")' : ''));
-  const unnamedButtons = [...document.querySelectorAll('button, [role=button]')].filter(vis).filter((el) => !name(el)).map(desc);
-  const unnamedLinks = [...document.querySelectorAll('a[href]')].filter(vis).filter((el) => !name(el)).map((el) => desc(el) + ' → ' + (el.getAttribute('href') || '').slice(0, 50));
+  const buttons = [...document.querySelectorAll('button, [role=button]')].filter(vis);
+  const anchors = [...document.querySelectorAll('a[href]')].filter(vis);
+  const unnamedButtons = buttons.filter((el) => !name(el)).map(desc);
+  const unnamedLinks = anchors.filter((el) => !name(el)).map((el) => desc(el) + ' → ' + (el.getAttribute('href') || '').slice(0, 50));
+  const headings = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(vis).map((h) => Number(h.tagName[1]));
   const noAlt = [...document.querySelectorAll('img')].filter(vis).filter((i) => !i.hasAttribute('alt')).map((i) => (i.currentSrc || i.src || '').split('/').pop().slice(0, 50));
 
   // Any CSS colour (rgb, hsl, oklab, oklch, lab, color()) to RGBA, using a 1×1 canvas for the modern formats.
@@ -262,11 +265,31 @@ export const INSPECT = `(() => {
     links: [...document.querySelectorAll('a[href]')].map((a) => a.href).filter((h) => /^https?:/.test(h)).slice(0, 300),
     title: document.title,
     overflow: { scrollWidth: document.documentElement.scrollWidth, width, wide },
-    a11y: { unlabeled, unnamedButtons, unnamedLinks, noAlt, lowContrast, checkedText: checked },
+    a11y: { unlabeled, unnamedButtons, unnamedLinks, noAlt, lowContrast, checkedText: checked, counts: { fields: fields.length, buttons: buttons.length, links: anchors.length }, headings },
     timing: { fcp: Math.round(fcp), dcl: Math.round(nav.domContentLoadedEventEnd || 0), load: Math.round(nav.loadEventEnd || 0) },
-    vitals: window.__golive || null,
   });
 })()`;
+
+// The vitals live in the page's own world (VITALS runs there), so they are read separately,
+// as plain numbers. returnByValue copies them without the page's JSON.stringify.
+const READ_VITALS = `(() => { const g = window.__golive; const n = (v) => (typeof v === 'number' && v === v ? v : 0); return g && typeof g === 'object' ? { lcp: n(g.lcp), cls: n(g.cls), tbt: n(g.tbt) } : null; })()`;
+
+/**
+ * Run our own code in an isolated world, the way Lighthouse does: it sees the same page (DOM)
+ * but its own copy of JSON, Array.prototype, getComputedStyle and the rest, so a site that
+ * changes those cannot change our results. If the page navigates and the world is gone, try once more.
+ */
+export async function evaluateIsolated(send, expression) {
+  for (let attempt = 0; ; attempt++) {
+    const { frameTree } = await send('Page.getFrameTree');
+    const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'golive' });
+    try {
+      return await send('Runtime.evaluate', { expression, contextId: executionContextId, returnByValue: true });
+    } catch (e) {
+      if (attempt > 0 || !/Cannot find context|context was destroyed/i.test(e.message)) throw e;
+    }
+  }
+}
 
 /**
  * Open one page like a phone (412 × 915) and report what happened.
@@ -344,8 +367,15 @@ export async function inspectPage(cdp, url, { timeout = 25000, screenshot = true
     }
     out.timedOut = !loaded;
     await new Promise((r) => setTimeout(r, 800)); // let the last LCP entry settle
-    const res = await send('Runtime.evaluate', { expression: INSPECT, returnByValue: true });
+    const res = await evaluateIsolated(send, INSPECT);
     out.inspect = JSON.parse(res.result?.value || 'null');
+    if (out.inspect) {
+      try {
+        out.inspect.vitals = (await send('Runtime.evaluate', { expression: READ_VITALS, returnByValue: true })).result?.value || null;
+      } catch {
+        out.inspect.vitals = null; // the page navigated away while we read it
+      }
+    }
     // Did Chrome really show the page, or its own error page?
     const where = await send('Runtime.evaluate', { expression: 'location.href', returnByValue: true });
     if (/^chrome-error:/.test(where.result?.value || '')) out.navError = out.navError || 'Chrome showed its own error page';
