@@ -1,6 +1,6 @@
 // Checks across every page the crawler read, not just the home page.
-import { crawl } from '../crawl.js';
-import { plural, shortPath } from '../util.js';
+import { crawl, claimableService, CLAIMABLE } from '../crawl.js';
+import { plural, pool, shortPath } from '../util.js';
 
 export const group = { id: 'pages', name: 'All pages' };
 
@@ -8,13 +8,15 @@ const path = (u) => shortPath(u);
 const isBroken = (l) => l.status === 404 || l.status === 410 || (l.internal && l.status >= 500) || (!!l.error && !/timed out|request limit/.test(l.error));
 const unknown = (l) => l.status === undefined || l.status === 401 || l.status === 403 || l.status === 429 || l.status === 999 || /timed out|request limit/.test(l.error || '');
 
-function dupes(pages, key) {
+/** Titles or descriptions shared by different pages. The same address with other query values counts as one page. */
+export function dupes(pages, key) {
   const m = new Map();
   for (const p of pages) {
     const v = (p[key] || '').trim().toLowerCase();
     if (!v) continue;
     if (!m.has(v)) m.set(v, []);
-    m.get(v).push(p);
+    const page = (x) => { try { return new URL(x.finalUrl).pathname.replace(/\/((index|default)\.\w+)?$/i, '/'); } catch { return x.finalUrl; } };
+    if (!m.get(v).some((q) => page(q) === page(p))) m.get(v).push(p);
   }
   return [...m.entries()].filter(([, list]) => list.length > 1);
 }
@@ -32,6 +34,8 @@ export async function run(ctx, add) {
   if (c.skipped.limit) skipped.push(`${c.skipped.limit} more not read (limit ${c.limit}: raise it with --pages)`);
   if (c.skipped.robots) skipped.push(`${c.skipped.robots} skipped because robots.txt blocks them`);
   if (c.skipped.unsafe) skipped.push(`${c.skipped.unsafe} skipped because they could change something (logout, delete, add to cart…)`);
+  if (c.skipped.variants) skipped.push(`${c.skipped.variants} skipped because they are the same page with other query values`);
+  if (c.fromBrowser) skipped.push(`${plural(c.fromBrowser, 'link')} found by the browser, because the HTML has almost none (single-page app)`);
   add({
     id: 'pages.crawled',
     title: 'Pages checked',
@@ -87,6 +91,44 @@ export async function run(ctx, add) {
     evidence: brokenOut.slice(0, 8).map((l) => `${l.url.slice(0, 80)} (${l.error || l.status}) on ${[...l.from].slice(0, 1).map(path).join('')}`),
     why: 'Links to pages that no longer exist look careless and send visitors to an error.',
     fix: 'Update or remove these links.',
+  });
+
+  // 3b. Links and files that point to deleted cloud storage or sites anyone can claim
+  const claimLinks = links.filter((l) => l.claimable);
+  const assetUrls = [
+    ...ctx.doc.scripts.map((sc) => sc.attrs.src).filter(Boolean),
+    ...ctx.doc.tags.filter((t) => t.name === 'link' && /stylesheet/i.test(t.attrs.rel || '') && t.attrs.href).map((t) => t.attrs.href),
+  ]
+    .map((u) => {
+      try {
+        return new URL(u, ctx.page.url).href;
+      } catch {
+        return null;
+      }
+    })
+    .filter((u) => u && new URL(u).origin !== ctx.origin && CLAIMABLE.some(([re]) => re.test(new URL(u).hostname)))
+    .slice(0, 10);
+  const assetChecks = await pool(assetUrls, 4, async (u) => {
+    const r = await ctx.client.request(u, { maxBytes: 4096, timeout: 8000 });
+    return { url: u, service: r.status >= 400 ? claimableService(u, r.text) : null };
+  });
+  const claimAssets = assetChecks.filter((x) => x.service);
+  add({
+    id: 'pages.takeover-links',
+    title: 'No links to deleted cloud storage',
+    level: claimAssets.length ? 'critical' : 'high',
+    status: claimLinks.length || claimAssets.length ? 'fail' : 'pass',
+    summary: claimAssets.length
+      ? `The page loads code from cloud storage that no longer exists. Anyone can create it and run their code on your site`
+      : claimLinks.length
+        ? `${plural(claimLinks.length, 'link')} ${claimLinks.length === 1 ? 'points' : 'point'} to cloud storage or a site that no longer exists, so anyone can claim it and put their own content there`
+        : 'No links point to deleted cloud storage or deleted sites',
+    evidence: [
+      ...claimAssets.map((x) => `Script or style from a deleted ${x.service}: ${x.url}`),
+      ...claimLinks.slice(0, 6).map((l) => `${l.url.slice(0, 90)} (${l.claimable}) linked from ${[...l.from].slice(0, 1).map(path).join('')}`),
+    ],
+    why: 'This is "broken link hijacking": an attacker creates a bucket or site with that exact name and your visitors land on their page (or run their script) through your own link.',
+    fix: 'Remove or fix the link now. If it was yours, create the bucket or site again under your account so nobody else can take the name.',
   });
 
   // 4. Internal links that go through a redirect

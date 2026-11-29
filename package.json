@@ -1,6 +1,6 @@
 {
   "name": "golive-check",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "Check a website before it goes live: security, leaked keys, email, WordPress, shop payments, broken links, speed, accessibility, privacy (India DPDP) and RTL, with a real-browser mode and white-label reports. One command, zero dependencies.",
   "type": "module",
   "bin": {
@@ -51,7 +51,10 @@
     "osv",
     "white-label",
     "pdf-report",
-    "headless-chrome"
+    "headless-chrome",
+    "api-security",
+    "mcp",
+    "broken-link-hijacking"
   ],
   "author": "Manish Jangra (https://manishjangra.life)",
   "license": "MIT",

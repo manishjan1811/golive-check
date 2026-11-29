@@ -4,6 +4,28 @@
 // that could change something (logout, delete, add-to-cart, unsubscribe…).
 import { parseHTML, meta, links, tagsNamed, htmlTag } from './html.js';
 import { pool, resolveUrl } from './util.js';
+import { runBrowser } from './checks/browser.js';
+import { TAKEOVER } from './checks/domain.js';
+
+// Cloud storage and hosting that shows a "does not exist" page anyone could claim.
+export const CLAIMABLE = [
+  [/(^|\.)s3[.-][\w.-]*amazonaws\.com$|^s3\.amazonaws\.com$/, 'Amazon S3 bucket', /NoSuchBucket/],
+  [/(^|\.)storage\.googleapis\.com$/, 'Google Cloud Storage bucket', /NoSuchBucket|The specified bucket does not exist/],
+  [/\.blob\.core\.windows\.net$/, 'Azure storage account', /The specified (account|container) does not exist|ContainerNotFound/],
+  ...TAKEOVER.filter(([, name]) => name !== 'Amazon S3'),
+];
+
+/** The service name if this response says the bucket or site behind the address no longer exists. */
+export function claimableService(url, body) {
+  let host;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return null;
+  }
+  const hit = CLAIMABLE.find(([re, , sign]) => re.test(host) && sign.test(body || ''));
+  return hit ? hit[1] : null;
+}
 
 const ASSET = /\.(?:jpe?g|png|gif|webp|avif|svg|ico|bmp|pdf|zip|rar|7z|gz|tgz|tar|mp4|mp3|wav|webm|mov|avi|woff2?|ttf|eot|otf|css|js|mjs|map|json|xml|txt|csv|xlsx?|docx?|pptx?|exe|dmg|apk|ics)$/i;
 // Links that could change something when opened. Words like "remove" or "cancel" only
@@ -115,7 +137,7 @@ export function crawl(ctx) {
 async function doCrawl(ctx) {
   const { client, origin } = ctx;
   const limit = Math.max(1, ctx.opts.pages ?? 25);
-  const out = { pages: [], links: new Map(), sitemapUrls: [], skipped: { robots: 0, unsafe: 0, limit: 0 }, limit };
+  const out = { pages: [], links: new Map(), sitemapUrls: [], skipped: { robots: 0, unsafe: 0, limit: 0, variants: 0 }, limit, fromBrowser: 0 };
 
   // robots.txt rules and sitemap addresses
   const rb = await client.request(`${origin}/robots.txt`, { maxBytes: 100000 });
@@ -153,6 +175,8 @@ async function doCrawl(ctx) {
   // Which links to follow
   const seen = new Set();
   const queue = [];
+  // The same page with different query values (?RetURL=…, ?sort=…) is read at most twice.
+  const variants = new Map();
   const consider = (u) => {
     let n;
     try {
@@ -164,6 +188,15 @@ async function doCrawl(ctx) {
     seen.add(n);
     const x = new URL(n);
     if (x.origin !== origin || ASSET.test(x.pathname)) return;
+    if (x.search) {
+      const key = `${x.pathname}?${[...x.searchParams.keys()].sort().join('&')}`;
+      const count = variants.get(key) || 0;
+      if (count >= 2) {
+        out.skipped.variants++;
+        return;
+      }
+      variants.set(key, count + 1);
+    }
     if (UNSAFE.test(n)) {
       out.skipped.unsafe++;
       return;
@@ -200,6 +233,25 @@ async function doCrawl(ctx) {
   if (home.doc) noteLinks(home.page, home.doc);
   for (const u of out.sitemapUrls) consider(u);
 
+  // A single-page app has few or no links in its HTML. With --browser, use the links the browser sees.
+  if (ctx.opts.browser && queue.length < 3) {
+    const br = await runBrowser(ctx);
+    const before = queue.length;
+    for (const l of br.inspect?.links || []) {
+      let n;
+      try {
+        n = normalize(l);
+      } catch {
+        continue;
+      }
+      const internal = new URL(n).origin === origin;
+      if (!out.links.has(n)) out.links.set(n, { url: n, internal, from: new Set() });
+      out.links.get(n).from.add(home.page.finalUrl);
+      if (internal) consider(n);
+    }
+    out.fromBrowser = queue.length - before;
+  }
+
   // Breadth-first, a few pages at a time
   while (queue.length && out.pages.length < limit) {
     const batch = queue.splice(0, Math.min(4, limit - out.pages.length));
@@ -222,7 +274,13 @@ async function doCrawl(ctx) {
     let nav = await client.follow(u, { method: 'HEAD', timeout }, 5);
     // Some servers answer HEAD wrongly (404 or 405 while GET works), so confirm with GET.
     if ([400, 403, 404, 405, 410, 501].includes(nav.final.status) || nav.final.error) nav = await client.follow(u, { maxBytes: 2048, timeout }, 5);
-    return { status: nav.final.status, error: nav.final.error || null, redirects: nav.chain.length - 1, finalUrl: nav.final.url };
+    return {
+      status: nav.final.status,
+      error: nav.final.error || null,
+      redirects: nav.chain.length - 1,
+      finalUrl: nav.final.url,
+      claimable: nav.final.status >= 400 ? claimableService(nav.final.url, nav.final.text) : null,
+    };
   };
   const toCheck = [];
   for (const l of out.links.values()) {

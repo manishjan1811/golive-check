@@ -21,7 +21,8 @@ async function pagespeed(ctx, add) {
   const base = ctx.opts.psiBase || 'https://www.googleapis.com/pagespeedonline/v5/runPagespeed';
   const q = new URLSearchParams({ url: ctx.page.url, strategy: 'mobile', category: 'performance' });
   if (key) q.set('key', key);
-  const r = await ctx.client.request(`${base}?${q}`, { maxBytes: 20_000_000, timeout: 90000, cache: false });
+  // No retry on 429: PageSpeed's quota is per day, so waiting a few seconds does not help.
+  const r = await ctx.client.request(`${base}?${q}`, { maxBytes: 20_000_000, timeout: 90000, cache: false, retry: false });
   let j = null;
   try {
     j = JSON.parse(r.text);

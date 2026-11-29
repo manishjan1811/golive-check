@@ -39,6 +39,18 @@ export const SECRET_RULES = [
   { id: 'telegram', name: 'Telegram bot token', re: /\b(\d{8,10}:AA[A-Za-z0-9_-]{33})\b/g, level: 'high', fix: `${ROTATE} Use /revoke with @BotFather.` },
   { id: 'mailchimp', name: 'Mailchimp API key', re: /\b([0-9a-f]{32}-us\d{1,2})\b/g, level: 'high', fix: `${ROTATE} Delete it in Mailchimp → Account → Extras → API keys.` },
   { id: 'huggingface', name: 'Hugging Face token', re: /\b(hf_[A-Za-z0-9]{34,})\b/g, level: 'high', fix: `${ROTATE} Revoke it in Hugging Face → Settings → Access Tokens.` },
+  { id: 'database-url', name: 'Database password (connection string)',
+    re: /\b((?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver):\/\/[^\s:@"'`/<>]+:(?!password@|pass@|secret@|changeme@|\*+@|xxx+@|<|\$\{)[^\s@"'`/<>]+@[^\s"'`<>]+)/gi, level: 'critical',
+    fix: `${ROTATE} Change the database password, and keep connection strings only in server-side settings.` },
+  { id: 'braintree', name: 'PayPal / Braintree access token', re: /(access_token\$production\$[0-9a-z]{16}\$[0-9a-f]{32})/g, level: 'critical',
+    fix: `${ROTATE} Revoke it in the PayPal / Braintree control panel and create a new one for your server only.` },
+  { id: 'facebook-token', name: 'Facebook access token', re: /\b(EAA[A-Za-z0-9]{80,})/g, level: 'high',
+    fix: `${ROTATE} Invalidate it in Meta for Developers (reset the app secret, or log the user or page out).` },
+  { id: 'google-oauth-token', name: 'Google OAuth access token', re: /\b(ya29\.[0-9A-Za-z_-]{30,})/g, level: 'high',
+    fix: `${ROTATE} Revoke it at myaccount.google.com → Security → Third-party access, or in Google Cloud.` },
+  { id: 'office-webhook', name: 'Microsoft Teams / Outlook webhook',
+    re: /(https:\/\/(?:outlook\.office(?:365)?\.com|[a-z0-9-]+\.webhook\.office\.com)\/webhook(?:b2)?\/[^\s"'`<>]{20,})/g, level: 'high',
+    fix: 'Anyone can post messages into your Teams or Outlook channel with it. Delete the webhook and send messages from your server instead.' },
 ];
 
 const cmp = (a, b) => {
