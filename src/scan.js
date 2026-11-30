@@ -50,6 +50,15 @@ export function normalizeTarget(input) {
   return { url: u.href, explicit };
 }
 
+const NOTES = 'https://manishjan1811.github.io/vapt-notes/pages';
+// "Learn more" for checks that don't name a vapt-notes page themselves (a check's own `learn` wins).
+export const LEARN = [
+  [/^security\.(hsts|csp|frames|nosniff|referrer|permissions)/, `${NOTES}/web/security-headers.html`],
+  [/^(security|api)\.cors/, `${NOTES}/web/cors.html`],
+  [/^files\.|^security\.(debug|versions|eol)/, `${NOTES}/web/information-disclosure.html`],
+  [/^domain\.takeover|^pages\.takeover/, `${NOTES}/cloud/subdomain-takeover.html`],
+];
+
 function finalize(group, r) {
   return {
     id: r.id,
@@ -61,7 +70,7 @@ function finalize(group, r) {
     evidence: r.evidence || [],
     why: r.why || '',
     fix: r.fix || '',
-    learn: r.learn || null,
+    learn: r.learn || (LEARN.find(([re]) => re.test(r.id || '')) || [])[1] || null,
   };
 }
 
