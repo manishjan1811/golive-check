@@ -1,13 +1,14 @@
 // GitHub Action entry point. Zero dependencies: it reads inputs from the
 // environment and writes outputs and the job summary to the files GitHub provides.
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { scan } from '../src/scan.js';
+import { scan, summarize } from '../src/scan.js';
+import { parseRules, applyRules, shouldFail } from '../src/rules.js';
 import { compareReports } from '../src/compare.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { renderHtml } from '../src/report/html.js';
 import { renderMarkdown } from '../src/report/markdown.js';
 import { renderTerminal } from '../src/report/terminal.js';
-import { BUCKET, LEVELS, levelAtLeast } from '../src/util.js';
+import { BUCKET, LEVELS } from '../src/util.js';
 
 const input = (name, fallback = '') => (process.env[`INPUT_${name.toUpperCase()}`] || '').trim() || fallback;
 const escData = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
@@ -36,6 +37,23 @@ async function run() {
     return;
   }
 
+  let rules = null;
+  const rulesFile = input('rules-file');
+  if (rulesFile) {
+    if (!existsSync(rulesFile)) {
+      console.log(`::error title=GoLive Check::The rules file ${escData(rulesFile)} was not found`);
+      process.exitCode = 1;
+      return;
+    }
+    const parsed = parseRules(readFileSync(rulesFile, 'utf8'));
+    if (parsed.errors.length) {
+      for (const err of parsed.errors.slice(0, 20)) console.log(`::error file=${escProp(rulesFile)},title=GoLive Check rules file::${escData(err)}`);
+      process.exitCode = 1;
+      return;
+    }
+    rules = parsed.rules;
+  }
+
   let report;
   try {
     report = await scan(url, { deep, pages, browser: input('browser', 'false').toLowerCase() === 'true', psiKey: process.env.PAGESPEED_API_KEY || null, psi: !!process.env.PAGESPEED_API_KEY });
@@ -45,10 +63,14 @@ async function run() {
     return;
   }
 
+  if (rules) applyRules(report, rules, summarize);
+
   const compareWith = input('compare');
   if (compareWith && existsSync(compareWith)) {
     try {
-      report.comparison = compareReports(JSON.parse(readFileSync(compareWith, 'utf8')), report);
+      const base = JSON.parse(readFileSync(compareWith, 'utf8'));
+      if (rules) applyRules(base, rules, summarize);
+      report.comparison = compareReports(base, report);
     } catch (e) {
       console.log(`::warning title=GoLive Check::Could not compare with ${escData(compareWith)}: ${escData(e.message)}`);
     }
@@ -60,7 +82,7 @@ async function run() {
 
   for (const r of report.results) {
     if (r.status !== 'fail') continue;
-    const kind = { must: 'error', should: 'warning', nice: 'notice' }[BUCKET[r.level]];
+    const kind = r.rule?.action === 'FAIL' ? 'error' : r.rule?.action === 'WARN' ? 'warning' : { must: 'error', should: 'warning', nice: 'notice' }[BUCKET[r.level]];
     console.log(`::${kind} title=${escProp(r.title)}::${escData(`${r.summary}${r.fix ? `. Fix: ${r.fix}` : ''}`)}`);
   }
 
@@ -70,8 +92,8 @@ async function run() {
   output('should-fix', report.counts.should);
   output('report', reportPath);
 
-  if (report.results.some((r) => r.status === 'fail' && levelAtLeast(r.level, failOn))) {
-    console.log(`::error title=GoLive Check::Problems at level "${failOn}" or worse were found. See the job summary.`);
+  if (shouldFail(report, failOn)) {
+    console.log(`::error title=GoLive Check::Problems at level "${failOn}" or worse (or a FAIL rule) were found. See the job summary.`);
     process.exitCode = 1;
   }
 }

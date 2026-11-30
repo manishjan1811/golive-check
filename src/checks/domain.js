@@ -5,21 +5,93 @@ import { baseDomain, platformSuffix, daysUntil, formatDate, plural, pool } from 
 
 export const group = { id: 'domain', name: 'Email & domain' };
 
-// [CNAME target, service, text the service shows when the site behind it was deleted]
+// Subdomain takeover: which service a CNAME points to, and the page that service shows when the
+// site behind it was deleted. Fingerprints adapted from projectdiscovery/nuclei-templates (MIT):
+// http/takeovers/*.yaml, http/miscellaneous/microsoft-azure-error.yaml and
+// dns/{azure,elasticbeanstalk}-takeover.yaml.
+//   cname     the CNAME target (also the link host for broken-link hijacking in crawl.js)
+//   page      test on the answer { status, headers, text, headerText } at the subdomain
+//   link      the page test for links, when it differs (false: not used for links)
+//   verify    the service asks for proof that you own the domain before it serves it, so a
+//             "no site here" page is a dangling record to check by hand, not a proven takeover
+//   nx        the names are first-come: when the CNAME target no longer exists (NXDOMAIN),
+//             anyone can create it again
+//   skip      CNAME targets that look similar but are not claimable
+//   skipName  subdomains (the address we check) where the page means something else
+//   ip        the service is used with an A record instead of a CNAME
+//   follow    follow this many redirects before testing the page
+const has = (...words) => (r) => words.every((w) => r.text.includes(w));
+const hasAny = (...words) => (r) => words.some((w) => r.text.includes(w));
+const BUCKET_GONE = has('The specified bucket does not exist', 'BucketName');
+const AZURE_PAGE = hasAny('<title>Microsoft Azure Web App - Error 404</title>', 'Custom domain has not been configured inside Azure. See how to map an existing domain to resolve this.');
+// Azure names are chosen by the customer, so a deleted one can be created again by anyone.
+const AZURE_DNS = /\.(azure-api\.net|azure-mobile\.net|azurecontainer\.io|azurecr\.io|azuredatalakestore\.net|azurefd\.net|azurehdinsight\.net|database\.windows\.net|redis\.cache\.windows\.net|search\.windows\.net|servicebus\.windows\.net|visualstudio\.com|blob\.core\.windows\.net|web\.core\.windows\.net)$/;
+
 export const TAKEOVER = [
-  [/\.github\.io$/, 'GitHub Pages', /There isn't a GitHub Pages site here/i],
-  [/\.herokuapp\.com$|\.herokudns\.com$/, 'Heroku', /no-such-app|There's nothing here, yet/i],
-  [/\.s3[.-][\w.-]*amazonaws\.com$/, 'Amazon S3', /NoSuchBucket/],
-  [/\.azurewebsites\.net$|\.cloudapp\.net$|\.trafficmanager\.net$|\.blob\.core\.windows\.net$/, 'Microsoft Azure', /404 Web Site not found/i],
-  [/\.vercel\.app$|cname\.vercel-dns\.com$/, 'Vercel', /DEPLOYMENT_NOT_FOUND/],
-  [/\.surge\.sh$/, 'Surge', /project not found/i],
-  [/\.bitbucket\.io$/, 'Bitbucket', /Repository not found/i],
-  [/\.ghost\.io$/, 'Ghost', /The thing you were looking for is no longer here/i],
-  [/\.myshopify\.com$/, 'Shopify', /Sorry, this shop is currently unavailable/i],
-  [/\.pantheonsite\.io$/, 'Pantheon', /The gods are wise/i],
-  [/\.wpengine\.com$/, 'WP Engine', /The site you were looking for couldn't be found/i],
+  {
+    service: 'GitHub Pages',
+    cname: /\.github\.io$/,
+    skipName: /(^|\.)(github\.com|github\.io|githubapp\.com)$/,
+    verify: true,
+    page: hasAny(
+      "There isn't a GitHub Pages site here.",
+      'For root URLs (like http://example.com/) you must provide an index.html file',
+      'The site configured at this address does not contain the requested file.',
+      'For root URLs (like <code>http://example.com/</code>)',
+    ),
+    // On a link, "does not contain the requested file" only means one missing page on a site that exists.
+    link: has("There isn't a GitHub Pages site here."),
+  },
+  { service: 'Heroku', cname: /\.herokuapp\.com$|\.herokudns\.com$/, verify: true, page: (r) => /no-such-app|There's nothing here, yet/i.test(r.text) },
+  { service: 'Vercel', cname: /\.vercel\.app$|cname\.vercel-dns\.com$/, verify: true, page: has('DEPLOYMENT_NOT_FOUND') },
+  // A closed store keeps its myshopify.com name, so a link to one is not claimable either.
+  { service: 'Shopify', cname: /\.myshopify\.com$/, verify: true, page: (r) => /Sorry, this shop is currently unavailable/i.test(r.text), link: false },
+  {
+    service: 'Microsoft Azure',
+    cname: /\.azurewebsites\.net$|\.azurewebsites\.windows\.net$|\.cloudapp\.net$|\.cloudapp\.azure\.com$|\.trafficmanager\.net$/,
+    nx: true,
+    verify: true,
+    page: (r) => (r.status === 404 && AZURE_PAGE(r)) || /404 Web Site not found/i.test(r.text),
+    // On a link to name.azurewebsites.net this page means no app has that name, so anyone can create it.
+    link: (r) => /404 Web Site not found/i.test(r.text),
+  },
+  { service: 'Microsoft Azure', cname: AZURE_DNS, nx: true },
+  { service: 'AWS Elastic Beanstalk', cname: /^[a-z0-9_-]+\.(us|af|ap|ca|eu|me|sa|il)-(north|east|west|south|northeast|southeast|central)-[1-9]+\.elasticbeanstalk\.com$/, nx: true },
+  {
+    service: 'Amazon S3',
+    cname: /\.s3[.-][\w.-]*amazonaws\.com$/,
+    // Account-regional bucket names (name-<12-digit account>-<region>-an) can only be made by that account.
+    skip: /^[a-z0-9][a-z0-9-]+-[0-9]{12}-[a-z0-9-]+-an\.s3\.[a-z0-9-]+\.amazonaws\.com$/,
+    // Google Cloud Storage and Alibaba OSS answer with the same words.
+    page: (r) => BUCKET_GONE(r) && !/x-guploader-uploadid|aliyunoss/.test(r.headerText),
+  },
+  { service: 'Wasabi', cname: /(^|\.)wasabisys\.com$/, page: (r) => r.headerText.includes('wasabis3') && BUCKET_GONE(r) },
+  { service: 'Surge', cname: /\.surge\.sh$/, page: (r) => r.status === 404 && r.text.includes('project not found') },
+  { service: 'Bitbucket', cname: /\.bitbucket\.io$/, page: (r) => r.text.includes('Repository not found') && r.headerText.includes('text/plain') },
+  { service: 'Ghost', cname: /\.ghost\.io$/, page: (r) => r.status === 302 && /(offline|error)\.ghost\.org/.test(r.headerText) },
+  { service: 'Pantheon', cname: /\.pantheonsite\.io$/, skipName: /apigee\.io/, page: has('The gods are wise, but do not know of the site which you seek.') },
+  {
+    service: 'WordPress.com',
+    cname: /\.wordpress\.com$/,
+    page: (r) => has('Do you want to register', '.wordpress.com</em> doesn&#8217;t&nbsp;exist')(r) && !r.text.includes('cannot be registered'),
+  },
+  { service: 'Strikingly', cname: /(^|\.)strikinglydns\.com$|\.strikingly\.com$/, page: has("But if you're looking to build your own website", "you've come to the right place.") },
+  { service: 'Help Scout', cname: /\.helpscoutdocs\.com$/, page: has('No settings were found for this company:') },
+  { service: 'ReadMe', cname: /\.readme\.io$|(^|\.)readmessl\.com$/, page: has('Project doesnt exist... yet!') },
+  { service: 'Read the Docs', cname: /(^|\.)readthedocs\.(io|org)$/, page: has('unknown to Read the Docs') },
+  { service: 'ngrok', cname: /\.ngrok\.io$/, page: hasAny('ngrok.io not found', 'Tunnel *.ngrok.io not found') },
+  { service: 'Agile CRM', cname: /(^|\.)agilecrm\.com$/, page: has('Sorry, this page is no longer available.') },
+  { service: 'Anima', cname: /(^|\.)animaapp\.io$/, page: has("If this is your website and you've just created it, try refreshing in a minute") },
+  { service: 'Campaign Monitor', cname: /(^|\.)createsend\.com$/, follow: 1, page: has('Email Newsletter Software', 'css.createsend1.com') },
+  { service: 'Canny', cname: /(^|\.)canny\.io$/, page: has('Company Not Found', 'There is no such company. Did you enter the right URL?') },
+  { service: 'Cargo', cname: /(^|\.)cargocollective\.com$/, page: has("If you're moving your domain away from Cargo you must make this configuration through your registrar's DNS control panel.") },
+  { service: 'Gemfury', cname: /(^|\.)furyns\.com$/, page: (r) => (r.headers.location || '').startsWith('https://gemfury.com/404') },
+  { service: 'LaunchRock', cname: /(^|\.)launchrock\.com$/, page: has("It looks like you may have taken a wrong turn somewhere. Don't worry...it happens to all of us.") },
+  { service: 'Pingdom', cname: /(^|\.)pingdom\.com$/, page: hasAny('Public Report Not Activated', 'This public report page has not been activated by the user') },
+  { service: 'Short.io', cname: /(^|\.)short\.io$/, page: has('Link does not exist', 'This domain is not configured on Short.io') },
+  { service: 'JetBrains YouTrack', cname: /(^|\.)myjetbrains\.com$/, page: has('is not a registered InCloud YouTrack.') },
+  { service: 'Worksites', cname: /(^|\.)worksites\.net$/, ip: '69.164.223.206', page: (r) => r.status === 404 && has('Company Not Found', 'worksites.net')(r) },
 ];
-const CLAIMABLE = /\.azurewebsites\.net$|\.cloudapp\.net$|\.trafficmanager\.net$|\.blob\.core\.windows\.net$|\.s3[.-][\w.-]*amazonaws\.com$|\.herokudns\.com$/;
 
 const MAIL_HOSTS = [
   [/google\.com$|googlemail\.com$/, 'Google Workspace'],
@@ -35,7 +107,7 @@ const MAIL_HOSTS = [
 const DKIM_SELECTORS = ['google', 'default', 'selector1', 'selector2', 'k1', 'k2', 's1', 's2', 'zoho', 'mail', 'dkim'];
 
 export const DEFAULT_DNS = '1.1.1.1,8.8.8.8';
-const METHODS = ['resolveMx', 'resolveTxt', 'resolveCaa', 'resolveCname', 'resolve4'];
+const METHODS = ['resolveMx', 'resolveTxt', 'resolveCaa', 'resolveCname', 'resolve4', 'resolve6'];
 
 /**
  * Ask public DNS first, so a record added a minute ago shows up at once
@@ -235,32 +307,96 @@ export async function run(ctx, add) {
   }
   const risky = [];
   await pool([...names], 4, async (name) => {
-    const c = await ask(() => dns.resolveCname(name));
-    const target = (c.data || [])[0]?.toLowerCase().replace(/\.$/, '');
-    if (!target) return;
-    const service = TAKEOVER.find(([re]) => re.test(target));
-    const alive = await ask(() => dns.resolve4(target));
-    if (!alive.ok && (alive.code === 'ENOTFOUND' || alive.code === 'ENODATA')) {
-      risky.push({ name, target, level: CLAIMABLE.test(target) ? 'critical' : 'high', why: `points to ${target}, which no longer exists` });
-      return;
-    }
-    if (service) {
-      const r = await ctx.client.request(`https://${name}/`, { maxBytes: 50000, timeout: 8000 });
-      const body = r.text || (await ctx.client.request(`http://${name}/`, { maxBytes: 50000, timeout: 8000 })).text;
-      if (service[2].test(body || '')) risky.push({ name, target, level: 'critical', why: `points to ${service[1]} (${target}), but that ${service[1]} site was deleted` });
-    }
+    const r = await findTakeover(name, { dns, client: ctx.client });
+    if (r) risky.push(r);
   });
-  const worst = risky.some((r) => r.level === 'critical') ? 'critical' : 'high';
+  const proven = risky.filter((r) => !r.verify);
+  const toVerify = risky.filter((r) => r.verify);
+  const worst = proven.some((r) => r.level === 'critical') ? 'critical' : 'high';
+  const n = toVerify.length;
   add({
     id: 'domain.takeover',
     title: 'Subdomain takeover',
     level: risky.length ? worst : 'critical',
     status: risky.length ? 'fail' : 'pass',
-    summary: risky.length
-      ? `${plural(risky.length, 'address', 'addresses')} point to a service that was deleted. Someone else can claim it and show their content on your domain`
-      : `Checked ${plural(names.size, 'address', 'addresses')} on ${domain}: none point to a deleted service`,
-    evidence: risky.map((r) => `${r.name} ${r.why}`),
-    why: 'An attacker can create a site with that same name on the service and then serve phishing pages from your own domain.',
+    summary: proven.length
+      ? `${plural(proven.length, 'address', 'addresses')} point to a service that was deleted. Someone else can claim it and show their content on your domain${n ? ` (and ${n} more to verify)` : ''}`
+      : n
+        ? `Dangling DNS record: please verify. ${plural(n, 'address', 'addresses')} point to a service that shows its "no site here" page`
+        : `Checked ${plural(names.size, 'address', 'addresses')} on ${domain}: none point to a deleted service`,
+    evidence: [...proven, ...toVerify].map((r) => `${r.name} ${r.why}`),
+    why: proven.length
+      ? 'An attacker can create a site with that same name on the service and then serve phishing pages from your own domain.'
+      : 'The address still points to that service, but no site answers there. These services usually ask for proof that you own the domain before anyone can use it, so check by hand whether someone else could claim it.',
     fix: 'Delete the DNS record (CNAME) for that address, or create the site again on that service.',
   });
+}
+
+const NXDOMAIN = 'ENOTFOUND';
+
+/** The answer at name, as { status, headers, text, headerText }: https first, http when https cannot connect. */
+async function fetchPage(client, name, follow = 0) {
+  const get = async (url) => (follow ? (await client.follow(url, { maxBytes: 50000, timeout: 8000 }, follow)).final : client.request(url, { maxBytes: 50000, timeout: 8000 }));
+  let r = await get(`https://${name}/`);
+  if (!r.status) r = await get(`http://${name}/`);
+  const headers = r.headers || {};
+  return {
+    status: r.status || 0,
+    headers,
+    text: r.text || '',
+    headerText: Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join('\n').toLowerCase(),
+  };
+}
+
+/**
+ * Does `name` point to a deleted service? Returns { name, target, service, level, verify, why } or null.
+ * Only GET requests to the name itself, plus DNS lookups.
+ */
+export async function findTakeover(name, { dns, client }) {
+  const c = await ask(() => dns.resolveCname(name));
+  const target = (c.data || [])[0]?.toLowerCase().replace(/\.$/, '');
+  const pageMatch = async (service) => {
+    if (!service.page) return false;
+    return service.page(await fetchPage(client, name, service.follow));
+  };
+  const hit = (service, where) => ({
+    name,
+    target: where,
+    service: service.service,
+    level: service.verify ? 'high' : 'critical',
+    verify: !!service.verify,
+    why: service.verify
+      ? `points to ${service.service} (${where}), which shows its "no site here" page. Dangling DNS record: please verify that nobody else can claim it`
+      : `points to ${service.service} (${where}), but that ${service.service} site was deleted`,
+  });
+
+  if (!target) {
+    // A few services are used with an A record instead of a CNAME.
+    const a = await ask(() => dns.resolve4(name));
+    const service = a.ok && TAKEOVER.find((t) => t.ip && a.data.includes(t.ip));
+    if (service && (await pageMatch(service))) return hit(service, service.ip);
+    return null;
+  }
+  const service = TAKEOVER.find((t) => t.cname.test(target) && !t.skip?.test(target) && !t.skipName?.test(name));
+  const alive = await ask(() => dns.resolve4(target));
+  if (!alive.ok && alive.code === NXDOMAIN) {
+    const claimable = !!service?.nx;
+    return {
+      name,
+      target,
+      service: service?.service || null,
+      level: claimable ? 'critical' : 'high',
+      verify: false,
+      why: `points to ${target}, which no longer exists${claimable ? ` (anyone can create that ${service.service} name again)` : ''}`,
+    };
+  }
+  if (!alive.ok && alive.code === 'ENODATA') {
+    // The name exists but has no IPv4 address: fine when it has an IPv6 one.
+    const v6 = await ask(() => dns.resolve6(target));
+    if (!v6.ok && (v6.code === 'ENODATA' || v6.code === NXDOMAIN)) {
+      return { name, target, service: service?.service || null, level: 'high', verify: false, why: `points to ${target}, which has no address any more` };
+    }
+  }
+  if (service && (await pageMatch(service))) return hit(service, target);
+  return null;
 }

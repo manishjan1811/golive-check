@@ -1,5 +1,6 @@
 import { links } from '../html.js';
 import { NPM_NAME, packagesFromUrls, osvLookup, SEVERITY_LEVEL } from '../osv.js';
+import { detectLibraries, endOfLife, retireLibraries } from '../retire.js';
 import { NOTES, mask, pool, resolveUrl, sameSite, shortPath, formatBytes, plural, around } from '../util.js';
 
 export const group = { id: 'code', name: 'Keys & code' };
@@ -90,6 +91,10 @@ export const LIBRARIES = [
     re: [/\/vue@(2\.\d+\.\d+)/i, /vue\/(2\.\d+\.\d+)\//i, /Vue\.js v(2\.\d+\.\d+)/],
     why: 'Vue 2 reached end of life in December 2023 and gets no security fixes.' },
 ];
+
+// Script CDNs taken over to serve malware: polyfill.io in 2024, and the domains run by the
+// same group (bootcdn, bootcss, staticfile and their ad domains).
+export const HIJACKED_CDN = /(^|\.)(polyfill\.io|polyfill\.com|bootcdn\.net|bootcss\.com|staticfile\.net|staticfile\.org|unionadjs\.com|xhsbpza\.com|union\.macoms\.la|newcrbpc\.com)$/i;
 
 const STATIC_CDN = /^(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|unpkg\.com|code\.jquery\.com|ajax\.googleapis\.com|stackpath\.bootstrapcdn\.com|maxcdn\.bootstrapcdn\.com|cdn\.datatables\.net|ajax\.aspnetcdn\.com)$/i;
 
@@ -291,7 +296,15 @@ export async function run(ctx, add) {
     }
   }
   const byRule = new Map();
+  // Database addresses with a password are reported once, by the "Open database" check (API group).
+  const dbElsewhere = !ctx.opts.only || ctx.opts.only.includes('api');
+  const dbUrls = (ctx.found.dbUrls ||= new Map());
   for (const h of hits.values()) {
+    if (h.rule.id === 'database-url' && dbElsewhere) {
+      if (!dbUrls.has(h.value)) dbUrls.set(h.value, new Set());
+      for (const w of h.where) dbUrls.get(h.value).add(w);
+      continue;
+    }
     if (!byRule.has(h.rule.id)) byRule.set(h.rule.id, []);
     byRule.get(h.rule.id).push(h);
   }
@@ -319,6 +332,7 @@ export async function run(ctx, add) {
       status: 'pass',
       summary: `Checked the HTML and ${plural(files.length, 'JavaScript file')} (${formatBytes(bytes)})${maps.length ? ` plus ${plural(maps.length, 'source map')}` : ''}`,
       evidence: [
+        ...(dbUrls.size ? ['A database address with a password was found: see "Open database" in API endpoints'] : []),
         ...(thirdParty ? [`${plural(thirdParty, 'script')} from other companies were not checked`] : []),
         ...(skipped ? [`${plural(skipped, 'more file')} not checked (limit ${ctx.opts.maxJs}: raise it with --max-js)`] : []),
       ],
@@ -408,27 +422,61 @@ export async function run(ctx, add) {
     ...scriptTags.map((sc) => sc.attrs.src),
     ...ctx.doc.tags.filter((t) => t.name === 'link' && t.attrs.href).map((t) => t.attrs.href),
   ];
+  // retire.js patterns: version banners, code, script addresses and file hashes.
+  // A match found only in the code (no banner, address or hash) is "probable".
+  const retire = [];
+  for (const f of [...files.map((x) => ({ url: x.url, text: x.text })), ...scriptTags.map((sc) => ({ url: resolveUrl(sc.attrs.src, ctx.page.url) || '' }))]) {
+    for (const hit of detectLibraries(f)) {
+      const same = retire.find((r) => r.name === hit.name && r.version === hit.version);
+      if (!same) retire.push({ ...hit, where: shortPath(f.url) });
+      else if (same.probable && !hit.probable) Object.assign(same, { probable: false, how: hit.how });
+    }
+  }
   const pkgs = [];
-  for (const p of [...libs.map((l) => ({ name: NPM_NAME[l.lib.name], version: l.version, where: l.where, display: `${l.lib.name} ${l.version}` })), ...packagesFromUrls(assetUrls)]) {
-    if (p.name && !pkgs.some((q) => q.name === p.name && q.version === p.version)) pkgs.push(p);
+  for (const p of [
+    ...libs.map((l) => ({ name: NPM_NAME[l.lib.name], version: l.version, where: l.where, display: `${l.lib.name} ${l.version}` })),
+    ...packagesFromUrls(assetUrls),
+    ...retire.map((r) => ({ name: r.npm, version: r.version, where: r.where, display: `${r.name} ${r.version}`, probable: r.probable })),
+  ]) {
+    if (!p.name) continue;
+    const same = pkgs.find((q) => q.name === p.name && q.version === p.version);
+    if (!same) pkgs.push(p);
+    else if (same.probable && !p.probable) same.probable = false;
+  }
+  // Libraries that get no security fixes any more (retire.js CWE-1104 notes): "end of life", not a CVE.
+  const eol = [];
+  for (const r of retire) {
+    const note = endOfLife(r.name, r.version);
+    if (note && !eol.some((e) => e.npm === r.npm && e.version === r.version)) eol.push({ ...r, note });
   }
   const osv = ctx.opts.offline || !pkgs.length ? null : await osvLookup(ctx.client, pkgs, ctx.opts.osvBase);
   const vulnerable = osv?.ok ? osv.results.filter((x) => x.vulns.length) : [];
   const order = ['low', 'medium', 'high', 'critical'];
   let libLevel = oldLibs.some((l) => l.lib.level === 'medium') ? 'medium' : oldLibs.length ? 'low' : 'medium';
   for (const v of vulnerable) for (const x of v.vulns) {
-    const lv = SEVERITY_LEVEL[x.severity] || 'medium';
+    let lv = SEVERITY_LEVEL[x.severity] || 'medium';
+    if (v.pkg.probable && lv === 'high') lv = 'medium'; // a probable match alone does not block a launch
     if (order.indexOf(lv) > order.indexOf(libLevel)) libLevel = lv;
   }
-  const flagged = new Set([...oldLibs.map((l) => `${NPM_NAME[l.lib.name]}@${l.version}`), ...vulnerable.map((v) => `${v.pkg.name}@${v.pkg.version}`)]);
+  const key = (name, version) => `${name}@${version}`;
+  const flagged = new Set([
+    ...oldLibs.map((l) => key(NPM_NAME[l.lib.name], l.version)),
+    ...vulnerable.map((v) => key(v.pkg.name, v.pkg.version)),
+    ...eol.map((e) => key(e.npm || e.name, e.version)),
+  ]);
   const evidence = [];
+  const probableNote = ' (probable: matched in the code, no version banner)';
   for (const v of vulnerable) {
     const ids = [...new Set(v.vulns.map((x) => x.cve))];
     const fix = v.vulns.map((x) => x.fixed).filter(Boolean).sort((a, b) => (a < b ? 1 : -1))[0];
-    evidence.push(`${v.pkg.display}: ${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ` +${ids.length - 4} more` : ''}${fix ? ` (fixed in ${fix})` : ''}`);
+    evidence.push(`${v.pkg.display}: ${ids.slice(0, 4).join(', ')}${ids.length > 4 ? ` +${ids.length - 4} more` : ''}${fix ? ` (fixed in ${fix})` : ''}${v.pkg.probable ? probableNote : ''}`);
   }
   for (const l of oldLibs) {
     if (!vulnerable.some((v) => v.pkg.name === NPM_NAME[l.lib.name] && v.pkg.version === l.version)) evidence.push(`${l.lib.name} ${l.version}: ${l.lib.why}`);
+  }
+  for (const e of eol) {
+    if (oldLibs.some((l) => NPM_NAME[l.lib.name] === e.npm && l.version === e.version)) continue;
+    evidence.push(`${e.name} ${e.version}: end of life, no more security fixes (${e.note})${e.probable ? probableNote : ''}`);
   }
   const checkedNote = osv?.ok ? ` (checked ${plural(pkgs.length, 'library', 'libraries')} against the OSV database)` : osv && !osv.ok ? ` (osv.dev could not be reached: ${osv.error})` : '';
   add({
@@ -440,7 +488,7 @@ export async function run(ctx, add) {
       ? `${plural(flagged.size, 'library', 'libraries')} with known security bugs${checkedNote}`
       : pkgs.length
         ? `Found ${pkgs.map((p) => p.display).slice(0, 5).join(', ')}: no known problems${checkedNote}`
-        : `None of the ${LIBRARIES.length} libraries we track (jQuery, Bootstrap, AngularJS…) is an old version`,
+        : `None of the ${Math.max(LIBRARIES.length, retireLibraries().length)} libraries we recognise (jQuery, Vue, React, DOMPurify, axios…) is an old version`,
     evidence: evidence.slice(0, 8),
     why: 'Old libraries with public bugs (CVEs) are easy wins for attackers, and every security audit flags them.',
     fix: 'Update the library to the fixed version (or remove it if nothing uses it). On WordPress, updating core, themes and plugins usually updates these too.',
@@ -450,6 +498,7 @@ export async function run(ctx, add) {
   // Third-party scripts
   const issues = [];
   let tpLevel = 'low';
+  let hijacked = null;
   for (const sc of scriptTags) {
     let u;
     try {
@@ -457,8 +506,9 @@ export async function run(ctx, add) {
     } catch {
       continue;
     }
-    if (/(^|\.)polyfill\.io$/i.test(u.hostname)) {
-      issues.push(`${u.hostname}: this domain was taken over in 2024 and served malware to visitors`);
+    if (HIJACKED_CDN.test(u.hostname)) {
+      hijacked ||= u.hostname;
+      issues.push(`${u.hostname}: this CDN was taken over (polyfill.io group, 2024) and served malware to visitors`);
       tpLevel = 'critical';
     } else if (u.hostname === 'cdn.tailwindcss.com') {
       issues.push('cdn.tailwindcss.com: the Tailwind "Play CDN" is for testing only (slow, builds CSS in the browser)');
@@ -473,13 +523,13 @@ export async function run(ctx, add) {
     status: issues.length ? 'fail' : 'pass',
     summary: issues.length
       ? tpLevel === 'critical'
-        ? 'The page loads a script from polyfill.io, a domain known to serve malware'
+        ? `The page loads a script from ${hijacked}, a domain known to serve malware`
         : `${plural(issues.length, 'script')} from other sites ${issues.length === 1 ? 'needs' : 'need'} attention`
       : 'Scripts from public CDNs use integrity checks (or there are none)',
     evidence: issues.slice(0, 6),
     why: 'If a CDN is hacked, every site that loads from it runs the attacker\'s code. An integrity check makes the browser refuse a changed file.',
     fix: tpLevel === 'critical'
-      ? 'Remove polyfill.io now. Modern browsers do not need it; if you do, use Cloudflare\'s or Fastly\'s copy.'
+      ? 'Remove these scripts now. Host the files yourself, or load them from cdnjs or jsDelivr with an integrity check. Modern browsers do not need polyfill.io; if you do, use Cloudflare\'s or Fastly\'s copy.'
       : 'Add integrity="sha384-…" and crossorigin="anonymous" to scripts from public CDNs (cdnjs and jsDelivr show the value), or host the file yourself.',
   });
 

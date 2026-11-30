@@ -21,6 +21,8 @@ export const FAKE = {
   stripe: ['sk', 'live', 'DEMO0000000000000000000000'].join('_'),
   razorpayTest: ['rzp', 'test', 'DEMO0000000000'].join('_'),
   dbUrl: ['postgres://shop', ':', 'Demo-Pass-123', '@db.internal:5432/shop'].join(''),
+  dbPass: ['Demo', 'Prod', 'Pass', '456'].join('-'),
+  bcrypt: ['$2b$10$', 'DemoSaltDemoSaltDemoSa', 'DemoHashDemoHashDemoHashDemoHas'].join(''),
   braintree: ['access_token', '$production$', 'demo00demo00demo', '$', '0123456789abcdef0123456789abcdef'].join(''),
 };
 
@@ -31,6 +33,7 @@ function badSite(req, res, host) {
     'content-type': 'text/html; charset=utf-8',
     server: 'nginx/1.18.0',
     'x-powered-by': 'PHP/7.4.3',
+    'x-debug-token': 'a1b2c3', // the Symfony profiler is on
   };
   const origin = req.headers.origin;
   if (origin) {
@@ -54,13 +57,40 @@ function badSite(req, res, host) {
     case '/assets/vendor-demo.js':
       return send(200, 'application/javascript', 'export function createClient(u,k){return{from(){return{select(){}}},storage:{from(){return{list(){}}}}}}');
     case '/assets/chunk-lazy.js':
-      return send(200, 'application/javascript', 'export const cfg={name:"VITE_SUPABASE_SERVICE_ROLE_KEY",api:"http://localhost:8000/api"};fetch("/api/config");fetch("/api/users");fetch("/api/orders/cancel");');
+      return send(200, 'application/javascript', 'export const cfg={name:"VITE_SUPABASE_SERVICE_ROLE_KEY",api:"http://localhost:8000/api"};fetch("/api/config");fetch("/api/users");fetch("/api/orders/cancel");fetch("/api/products/search");export const logIn=(b)=>fetch("/api/auth/login",{method:"POST",body:b});');
+    case '/api/products/search':
+      // An API error that shows the database error and where the code lives.
+      return send(500, 'application/json', JSON.stringify({ error: "ER_PARSE_ERROR: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1", stack: 'Error: ER_PARSE_ERROR\n    at Query.run (/srv/shop/src/db.js:41:13)' }));
+    case '/manager/html':
+      // Tomcat Manager behind a password prompt on plain http://
+      return send(401, 'text/html', '<html><head><title>401 Unauthorized</title></head><body><h1>401 Unauthorized</h1><p>You are not authorized to view this page. Check the roles in conf/tomcat-users.xml (Apache Tomcat).</p></body></html>', { 'www-authenticate': 'Basic realm="Tomcat Manager Application"' });
+    case '/ghost/api/admin/authentication/setup/':
+      // A Ghost blog whose setup was never finished.
+      return send(200, 'application/json', JSON.stringify({ setup: [{ status: false }] }));
+    case '/config.json':
+      // Database settings in a public file (the "Open database" check).
+      return send(200, 'application/json', JSON.stringify({ production: { username: 'shop_admin', password: FAKE.dbPass, database: 'shop_prod', host: 'mysql.shop-demo.example', dialect: 'mysql' } }));
+    case '/login':
+      // A normal customer login (only "info").
+      return send(200, 'text/html; charset=utf-8', '<!doctype html><html lang="en"><head><title>Log in</title></head><body><form method="post" action="/login"><input name="email"><input type="password" name="password"><button>Log in</button></form></body></html>');
+    case '/admin':
+      // Redirects to the login, but sends the admin page too (execution after redirect).
+      return send(302, 'text/html', '<html><body><h1>Shop admin</h1><table><tr><td>Orders today</td><td>42</td></tr></table><a href="/admin/orders">Orders</a> <a href="/admin/users">Users</a></body></html>', { location: '/admin/login' });
+    case '/admin/login':
+      // An admin login at the address every bot tries first.
+      return send(200, 'text/html; charset=utf-8', '<!doctype html><html lang="en"><head><title>Admin</title></head><body><form method="post"><input name="user"><input type="password" name="pass"><button>Sign in</button></form></body></html>');
+    case '/static/vendor/':
+      // Folder listing in a parent folder of a file the home page loads.
+      return send(200, 'text/html', '<html><head><title>Index of /static/vendor/</title></head><body><h1>Index of /static/vendor/</h1><a href="/static/">../</a><a href="/static/vendor/slick/">slick/</a><a href="/static/vendor/old-backup.zip">old-backup.zip</a></body></html>');
+    case '/info.php':
+      // A leftover file that crashes and shows where the code lives on the disk.
+      return send(500, 'text/html', '<br />\n<b>Fatal error</b>:  Uncaught Error: Call to undefined function mysql_connect() in /var/www/shop/info.php:3\nStack trace:\n#0 {main}\n  thrown in <b>/var/www/shop/info.php</b> on line <b>3</b><br />');
     case '/api/config':
       return send(200, 'application/json', JSON.stringify({ db: FAKE.dbUrl, region: 'ap-south-1', features: { chat: true } }));
     case '/api/secrets':
       return send(200, 'application/json', JSON.stringify({ paymentToken: FAKE.braintree, mailer: { apiToken: 'demo0000demo0000demo0000' } }));
     case '/api/users':
-      return send(200, 'application/json', JSON.stringify([1, 2, 3, 4].map((i) => ({ id: i, email: `user${i}@shop-customer.test` }))));
+      return send(200, 'application/json', JSON.stringify([1, 2, 3, 4].map((i) => ({ id: i, email: `user${i}@shop-customer.test`, password_hash: FAKE.bcrypt.slice(0, -1) + i }))));
     case '/api/orders/cancel':
       return send(500, 'text/plain', 'This must never be called by a scanner');
     case '/api/mcp':
@@ -99,6 +129,7 @@ function badSite(req, res, host) {
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-DEMO000000"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-DEMO000000');</script>
 <script type="module" src="/assets/index-demo.js"></script>
+<link rel="stylesheet" href="/static/vendor/slick/slick.css">
 <script type="application/ld+json">{ "name": "Broken JSON", }</script>
 </head>
 <body>

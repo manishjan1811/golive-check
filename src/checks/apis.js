@@ -1,9 +1,9 @@
 // API endpoints: find the ones the site itself uses, then look next door (/api/config
 // was found, so try /api/secrets, /api/env…). Only GET requests, never to endpoints whose
 // name suggests they change something.
-import { findSecrets, collect } from './code.js';
+import { findSecrets, collect, SECRET_RULES } from './code.js';
 import { UNSAFE } from '../crawl.js';
-import { mask, plural, pool } from '../util.js';
+import { isLocalHost, mask, plural, pool } from '../util.js';
 import { runBrowser } from './browser.js';
 
 export const group = { id: 'api', name: 'API endpoints' };
@@ -33,9 +33,73 @@ export function secretLikeValues(json, out = [], path = '') {
   return out;
 }
 
+// ---------- Password hashes ----------
+// Standard hash formats (bcrypt, sha512crypt / sha256crypt / md5crypt, Argon2). Idea from
+// OWASP ZAP's Hash Disclosure rule; the patterns follow the formats' own definitions.
+export const HASH_RULES = [
+  ['bcrypt', /\$2[abxy]?\$\d{2}\$[./A-Za-z0-9]{53}/g],
+  ['SHA-512 crypt', /\$6\$(?:rounds=\d+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}/g],
+  ['SHA-256 crypt', /\$5\$(?:rounds=\d+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{43}/g],
+  ['MD5 crypt', /\$1\$[./A-Za-z0-9]{1,8}\$[./A-Za-z0-9]{22}/g],
+  ['Argon2', /\$argon2(?:id|i|d)\$v=\d+\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+/]{8,}\$[A-Za-z0-9+/]{16,}/g],
+];
+
+/** Password hashes in a text. Returns [{ kind, value }]. */
+export function findHashes(text) {
+  const t = String(text || '').replace(/\\\//g, '/'); // JSON may write / as \/
+  const out = [];
+  for (const [kind, re] of HASH_RULES) for (const m of t.matchAll(re)) if (!out.some((o) => o.value === m[0])) out.push({ kind, value: m[0] });
+  return out;
+}
+
+// ---------- Open database ----------
+const DB_PASS_KEY = /^(password|passwd|pwd|pass|db_password|dbpassword)$/i;
+const DB_HOST_KEY = /^(host|hostname|server|address|db_host|dbhost)$/i;
+const DB_HINT_KEY = /^(database|db|dbname|db_name|dialect|type|client|driver|adapter|port|user|username|uid|db_user)$/i;
+const DB_FAKE_PASS = /^(password|passw0rd|secret|pass|changeme|root_password|x+|\*+|<.*>|\$\{.*\}|%.*%|\{\{.*\}\}|process\.env\..*)$/i;
+
+/** Database settings ({ host, user, password, database }) inside a JSON document. */
+export function dbConfigs(json, out = [], path = '') {
+  if (Array.isArray(json)) json.slice(0, 50).forEach((v, i) => dbConfigs(v, out, `${path}[${i}]`));
+  else if (json && typeof json === 'object') {
+    const entries = Object.entries(json);
+    const get = (re) => entries.find(([k, v]) => re.test(k) && (typeof v === 'string' || typeof v === 'number'));
+    const pass = get(DB_PASS_KEY);
+    const host = get(DB_HOST_KEY);
+    const pw = pass && String(pass[1]);
+    if (pw && host && entries.some(([k]) => DB_HINT_KEY.test(k)) && pw.length >= 3 && !/\s/.test(pw) && !PLACEHOLDER.test(pw) && !DB_FAKE_PASS.test(pw)) {
+      const pick = (re) => (get(re) || [])[1];
+      out.push({
+        path: path || 'top level',
+        host: String(host[1]),
+        user: pick(/^(user|username|uid|db_user)$/i),
+        database: pick(/^(database|db|dbname|db_name)$/i),
+        kind: pick(/^(dialect|type|client|driver|adapter)$/i),
+        password: pw,
+      });
+    }
+    for (const [k, v] of entries) if (v && typeof v === 'object') dbConfigs(v, out, path ? `${path}.${k}` : k);
+  }
+  return out;
+}
+
+/** A database host that is not on the public internet (a Docker or private network name). */
+export function internalDbHost(host) {
+  const h = String(host).toLowerCase().replace(/^\[|\]$/g, '').replace(/:\d+$/, '');
+  return !h.includes('.') || isLocalHost(h) || /\.(internal|local|lan|svc|cluster\.local|docker|localdomain|intranet|corp)$/.test(h) || /^169\.254\./.test(h);
+}
+
+/** postgres://user:pass@host:5432/db → postgres://user:****@host:5432/db (the password never shows). */
+export function describeDbUrl(url) {
+  const m = String(url).match(/^([a-z][\w+.-]*):\/\/([^:@/\s]+):[^@\s]+@([^/?#\s]+)(\/[^?#\s]*)?/i);
+  if (!m) return { shown: mask(url), host: '' };
+  const host = m[3].split(',')[0].replace(/:\d+$/, '');
+  return { shown: `${m[1]}://${m[2]}:****@${m[3]}${m[4] || ''}`, host };
+}
+
 export async function run(ctx, add) {
   const { client, origin } = ctx;
-  const { files } = await collect(ctx);
+  const { files, sources } = await collect(ctx);
 
   // 1. Endpoints the site itself uses
   const found = new Map(); // path -> how we found it
@@ -80,10 +144,19 @@ export async function run(ctx, add) {
 
   // 3. Secrets in API answers
   // A file the code check already read (e.g. <script src="/api/config">) has its keys reported there.
+  // Database addresses and passwords go to the "Open database" result below instead.
   const readByCode = new Set(files.map((f) => { try { return new URL(f.url).pathname; } catch { return ''; } }));
   const leaks = [];
+  const dbUrls = new Map(); // address -> where
+  const noteDb = (value, where) => {
+    if (!dbUrls.has(value)) dbUrls.set(value, new Set());
+    dbUrls.get(value).add(where);
+  };
+  const dbSettings = [];
   for (const a of answers) {
-    const allHits = findSecrets(a.r.text).filter((h) => h.rule.level !== 'low');
+    const secrets = findSecrets(a.r.text).filter((h) => h.rule.level !== 'low');
+    for (const h of secrets) if (h.rule.id === 'database-url') noteDb(h.value, a.path);
+    const allHits = secrets.filter((h) => h.rule.id !== 'database-url');
     const hits = readByCode.has(a.path) ? [] : allHits;
     let json = null;
     if (a.isJson) {
@@ -93,7 +166,11 @@ export async function run(ctx, add) {
         /* not valid JSON */
       }
     }
-    const named = json ? secretLikeValues(json).filter((x) => !allHits.some((h) => h.value === x.value)) : [];
+    const configs = json ? dbConfigs(json) : [];
+    for (const c of configs) dbSettings.push({ ...c, where: a.path });
+    const named = json
+      ? secretLikeValues(json).filter((x) => !secrets.some((h) => h.value === x.value || h.value.includes(x.value)) && !configs.some((c) => c.password === x.value))
+      : [];
     if (hits.length || named.length) leaks.push({ a, hits, named });
   }
   const order = ['low', 'medium', 'high', 'critical'];
@@ -119,6 +196,43 @@ export async function run(ctx, add) {
       .slice(0, 10),
     why: 'Anyone can call these addresses and copy the keys and passwords. API endpoints are found easily from the site\'s JavaScript or by guessing common names.',
     fix: 'Remove secrets from API answers (keep them in server-side settings), rotate every key and password that was exposed, and put debug or config endpoints behind a login or turn them off in production.',
+    learn: 'https://manishjan1811.github.io/vapt-notes/pages/cicd/exposed-secrets.html',
+  });
+
+  // 3b. Open database: address and password readable by anyone
+  // The code check already looked in the page, the JavaScript and source maps; without it, look here.
+  const codeRan = !ctx.opts.only || ctx.opts.only.includes('code');
+  if (!codeRan) {
+    const dbRule = SECRET_RULES.find((r) => r.id === 'database-url');
+    for (const s of sources) for (const m of s.text.matchAll(dbRule.re)) noteDb(m[1], s.label);
+  }
+  for (const [value, where] of ctx.found.dbUrls || []) for (const w of where) noteDb(value, w);
+  const dbLines = [];
+  let dbPublicHost = false;
+  for (const [value, where] of dbUrls) {
+    const d = describeDbUrl(value);
+    const internal = d.host && internalDbHost(d.host);
+    if (!internal) dbPublicHost = true;
+    dbLines.push(`${d.shown} in ${[...where].slice(0, 3).join(', ')}${internal ? ` (host "${d.host}" is an internal name)` : ''}`);
+  }
+  for (const c of dbSettings) {
+    const internal = internalDbHost(c.host);
+    if (!internal) dbPublicHost = true;
+    const what = [c.kind, 'database', c.database ? `"${c.database}"` : ''].filter(Boolean).join(' ');
+    dbLines.push(`${c.where} → ${c.path}: ${what} on ${c.host}${c.user ? `, user ${c.user}` : ''}, password ****`);
+  }
+  const checkedPlaces = `the page, ${plural(files.length, 'JavaScript file')} and ${plural(answers.length, 'API answer')}`;
+  add({
+    id: 'api.database',
+    title: 'Open database',
+    level: dbLines.length && !dbPublicHost ? 'high' : 'critical',
+    status: dbLines.length ? 'fail' : 'pass',
+    summary: dbLines.length
+      ? `Anyone can read the address and password of your database${dbPublicHost ? '' : ' (the host is an internal name, so it may not be reachable from the internet, but the password is out)'}`
+      : `No database address or password in ${checkedPlaces}`,
+    evidence: dbLines.slice(0, 6),
+    why: 'With the address and password, anyone who can reach the database can read, change or delete all of its data. An internal address is still a leak: the same password is often reused, and one SSRF bug is enough to reach it.',
+    fix: 'Remove database settings from everything the browser can load (config endpoints, JavaScript, JSON files). Change the database password now, keep it only in server-side environment variables, and allow database connections only from your app servers.',
     learn: 'https://manishjan1811.github.io/vapt-notes/pages/cicd/exposed-secrets.html',
   });
 
@@ -209,4 +323,43 @@ export async function run(ctx, add) {
       evidence: answers.slice(0, 8).map((a) => `${a.path} (${a.how})`),
     });
   }
+}
+
+/** Password hashes in any JSON or error answer the checks got. */
+export async function finish(ctx, add) {
+  const seen = ctx.seen || { json: [], errors: [] };
+  const leaked = new Set(ctx.found.leaked || []);
+  const hits = [];
+  const done = new Set();
+  for (const r of [...(seen.json || []), ...(seen.errors || [])]) {
+    if (done.has(r.url) || leaked.has(r.url) || /javascript|css/i.test(r.type || '')) continue;
+    done.add(r.url);
+    try {
+      if (new URL(r.url).hostname !== ctx.host) continue;
+    } catch {
+      continue;
+    }
+    const found = findHashes(r.text);
+    if (found.length) hits.push({ url: r.url, status: r.status, found });
+  }
+  if (!hits.length) return;
+  const count = hits.reduce((n, h) => n + h.found.length, 0);
+  add({
+    id: 'api.password-hashes',
+    title: 'Password hashes in public answers',
+    level: 'high',
+    status: 'fail',
+    summary: `${plural(count, 'password hash', 'password hashes')} can be read without a login`,
+    evidence: hits.slice(0, 5).map((h) => {
+      let path = h.url;
+      try {
+        path = new URL(h.url).pathname;
+      } catch {
+        /* keep the full address */
+      }
+      return `${path}${h.status >= 400 ? ` (error ${h.status})` : ''}: ${h.found.slice(0, 2).map((f) => `${f.kind} ${mask(f.value)}`).join(', ')}${h.found.length > 2 ? ` and ${h.found.length - 2} more` : ''}`;
+    }),
+    why: 'Hashes can be cracked offline, and weak or reused passwords fall within minutes. They also show which accounts exist.',
+    fix: 'Never send password hashes to the browser: remove the field from API answers and error messages. Then ask the affected users to change their passwords.',
+  });
 }
