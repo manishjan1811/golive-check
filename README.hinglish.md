@@ -113,6 +113,7 @@ Har problem ko teen me se ek rang milta hai:
 
 - **Launch score (0 se 100):** jitne zyada checks pass, utna zyada score. Serious checks ki value zyada hai. Jab tak koi critical problem khuli hai, score **49 ya kam** rehta hai, taaki achha number kabhi leaked key ko chhupa na sake.
 - **Verdict:** `Not ready yet` (must-fix baaki hain), `Almost ready` (sirf should-fix), ya `Ready to go live`.
+- **Headers grade (A+ se F):** score ke paas, sirf security headers, HTTPS aur cookies ka grade. Ye 100 se shuru hota hai, har kami pe points katte hain (CSP nahi: -25, HSTS nahi: -20…) aur 90 ke upar hi chhote bonus points milte hain. HTML report me us pe mouse le jao to wajah dikhti hai; JSON me ye `headersGrade` hai.
 - **Copy-paste header fix:** agar security headers missing hain, report tumhare host ke liye exact lines deta hai, jaise `vercel.json` ya `.htaccess` ka block. Usme Content-Security-Policy un files se bani hai jo tumhara page sach me load karta hai.
 - **Report pe tumhara naam:** `--prepared-by "Your Agency"` lagao, upar dikhega.
 
@@ -141,7 +142,7 @@ Pehle GoLive Check pehchanta hai ki site kis type ki hai, aur us type ke zaroori
 | 🔒 **HTTPS & domain** | HTTPS chalta hai, certificate valid hai aur expire nahi ho raha, purana TLS 1.0 / 1.1 band hai, `http://` se `https://` pe jaata hai, `www` aur bina-`www` dono chalte hain, page pe koi `http://` file nahi |
 | 📧 **Email & domain** | SPF, DMARC aur DKIM (taaki tumhare mail spam me na jaayein aur koi nakli mail na bhej sake), CAA, domain renewal date, deleted service ki taraf point karte subdomains (subdomain takeover, lagbhag 30 services; GitHub Pages, Heroku aur Vercel jaise platforms pe, jahan ye case pe depend karta hai, andaaza lagane ki jagah "please verify" bolta hai) |
 | 🛡 **Security settings** | HSTS (do baar bheja ho tab bhi), Content-Security-Policy (saari policies ek saath grade hoti hain: `unsafe-inline`, wildcards, nonces, hashes, `strict-dynamic`, `object-src`, aur `base-uri` / `form-action` tips), clickjacking, nosniff, Referrer-Policy (unsafe values fail; set na ho to sirf note, kyunki browsers ka default safe hai), Permissions-Policy (note), cookie flags (Secure, HttpOnly, sahi SameSite, bina Secure ke `SameSite=None`, `__Host-` / `__Secure-` rules, har subdomain ke saath share hone wali cookies), CORS, software versions, debug headers (Symfony profiler, ChromeLogger logs, andar ke server naam), kisi bhi error jawab me debug pages aur database error messages (MySQL, PostgreSQL, Oracle, SQL Server, Tomcat), plain `http://` pe password prompts (Basic / Digest), `security.txt`, aisa server software jise ab security fixes nahi milte (purana PHP, Apache 2.2) |
-| 🔑 **Keys & code** | HTML, JavaScript aur source maps me secret keys (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, PayPal / Braintree, Facebook aur Google OAuth tokens, Teams webhooks, private keys aur bhi), secret naam wali `VITE_` / `NEXT_PUBLIC_` settings, public source maps, development builds, `localhost` addresses, purani libraries aur OSV database se unke known CVEs (jQuery, Bootstrap, AngularJS, DOMPurify, aur jsDelivr, unpkg ya cdnjs ka koi bhi versioned package), risky third-party scripts (polyfill.io aur uske saathi CDNs bootcdn, bootcss aur staticfile, bina integrity check ki CDN files) |
+| 🔑 **Keys & code** | HTML, JavaScript aur source maps me secret keys (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, PayPal / Braintree, Facebook aur Google OAuth tokens, Teams webhooks, private keys aur bhi), secret naam wali `VITE_` / `NEXT_PUBLIC_` settings, public source maps, development builds, `localhost` addresses, purani libraries aur OSV database se unke known CVEs (retire.js patterns se lagbhag 75 libraries unke version banner, code, address ya file hash se pehchani jaati hain: jQuery, Bootstrap, AngularJS, Vue, React, DOMPurify, axios…, aur jsDelivr, unpkg ya cdnjs ka koi bhi versioned package; sirf code se mila match "probable" likha jaata hai, aur end-of-life versions alag se batate hain), risky third-party scripts (polyfill.io aur uske saathi CDNs bootcdn, bootcss aur staticfile, bina integrity check ki CDN files) |
 | 📂 **Leaked files** | 42 risky files: `.env`, `.git`, `.svn`, `.hg`, `.bzr`, `CVS`, database dumps, site backups, `wp-config.php` / Joomla / Magento config ki copies, `.htaccess`, `nginx.conf`, `Dockerfile`, logs, `phpinfo`, editor settings. Folder listings (har us folder me jahan se page files load karta hai aur unke upar wale folders me, crawler ke padhe har page pe, aur public storage bucket listings). Pages, API jawabon aur har error jawab me server ke poore paths (`/var/www/html/…`, `C:\inetpub\…`) (leaked file ke andar ke paths us file ki finding ka hissa hain) |
 | 🗝 **Exposed configs & setup pages** | nuclei-templates se bane lagbhag 130 aur GET-only probes: password aur config files (`.git-credentials`, `terraform.tfstate`, `.aws/config`, `appsettings.json`…), tumhare stack ke debug pages (Spring actuators, Laravel, WordPress, GraphQL tools, Next/Vite), aur adhoore installers jinhe koi bhi poora karke admin ban sakta hai. Default me zyada se zyada 60 requests, tumhare stack ke hisaab se chuni hui (`--exposures full` sab ke liye, `off` kuch nahi) |
 | 🚪 **Admin & API doors** | phpMyAdmin, Adminer, Spring Boot actuator, Laravel Telescope, debug consoles, Swagger / OpenAPI docs, GraphQL introspection, login pe redirect ke saath bheje gaye admin pages, aise addresses pe admin logins jo har bot sabse pehle try karta hai (`/admin`, `/wp-login.php`, `/api/auth/admin/login`…), GET se, public API docs me, site ke code me, ya home page ke link se milte hain (normal customer login sirf note hota hai, use bachane ki tips ke saath). Adhoore setup pages, jahan koi bhi pehla admin bana sakta hai (Ghost, Metabase, Strapi, Joomla). Default account ke saath aane wale products (Grafana, Jenkins, Tomcat Manager, MinIO, SonarQube, RabbitMQ), khula Supabase Studio aur PocketBase admin. Ye kabhi login try nahi karta |
@@ -309,8 +310,28 @@ Job summary me score aur must-fix list dikhti hai, aur har problem ek annotation
 | `compare` | | Tulna ke liye pichli JSON report |
 | `prepared-for` | | Report pe client ka naam |
 | `prepared-by` | | Report pe dikhne wala naam |
+| `rules-file` | | Rules file: check ko ignore karo, us pe kabhi fail mat karo, ya hamesha fail karo (neeche dekho) |
 
 Outputs: `score`, `verdict` (`ready`, `almost` ya `not-ready`), `must-fix`, `should-fix` aur `report`. PageSpeed scores ke liye repository secret `PAGESPEED_API_KEY` banao aur step me `env: PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}` do.
+
+### Rules file: ignore, warn ya hamesha fail
+
+Kuch results jaane-maane risk hote hain, ya is pipeline ka kaam nahi. Repo me ek rules file rakho (har line pe ek rule, **tab** se alag, reason zaroori hai) aur Action me `rules-file:` ya command line pe `--rules` se do:
+
+```text
+# golive-rules.tsv
+security.permissions	IGNORE	(hum camera, microphone ya location use nahi karte)
+seo.*	WARN	(SEO marketing team dekhti hai)
+code.secret.*	FAIL	(leaked key pe deploy hamesha rukna chahiye)
+security.hsts	IGNORE	(sirf staging, production pe hai)	^https://staging\.
+```
+
+- `IGNORE`: score aur `fail-on` se bahar, lekin har report me **Ignored** ke neeche tumhare reason ke saath dikhta hai.
+- `WARN`: normal dikhta hai, lekin job kabhi fail nahi karta.
+- `FAIL`: ye check fail hua to job hamesha fail, `fail-on` kuch bhi ho.
+- `*` kuch bhi match karta hai (`security.*`). Check ids JSON report me hain. Exact id wildcard se jeet-ta hai.
+- Optional 4th column site address ka regex hai, taaki ek hi file staging aur production dono ke kaam aaye.
+- File me galti ho to run line number ke saath, kuch bhi check karne se pehle, ruk jaata hai.
 
 <br>
 
@@ -435,6 +456,7 @@ Reports
   --brand-url <url>      White-label: your website
   --no-credit            Leave out "Made with GoLive Check"
   --fail-on <level>      critical, high (default), medium, low or none
+  --rules <file>         Rules file: IGNORE, WARN or FAIL per check id (see GitHub Actions)
   -q, --quiet            Only the score and the must-fix list
   --no-color             Turn off colours
 ```
@@ -481,5 +503,5 @@ Agar GoLive Check ne tumhara launch bachaya, to ek ⭐ dusron ko ise dhundhne me
   <br>
   Web, API aur network penetration testing, aur full-stack projects ke liye available: <a href="https://manishjangra.life">manishjangra.life</a>
   <br><br>
-  Released under the <a href="LICENSE">MIT License</a>. Kuch detection patterns OWASP ZAP aur nuclei-templates se liye gaye hain: <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a> dekho
+  Released under the <a href="LICENSE">MIT License</a>. Kuch detection patterns OWASP ZAP, nuclei-templates aur retire.js se liye gaye hain: <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a> dekho
 </p>

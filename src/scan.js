@@ -4,6 +4,7 @@ import { parseHTML } from './html.js';
 import { isLocalHost, WEIGHT, BUCKET, VERSION, plural } from './util.js';
 import { detectPlatform, suggestCsp, formatHeaders, PLATFORMS } from './platform.js';
 import { detectSite } from './detect.js';
+import { headersGrade } from './grade.js';
 import * as https from './checks/https.js';
 import * as domain from './checks/domain.js';
 import * as security from './checks/security.js';
@@ -250,6 +251,7 @@ export async function scan(input, opts = {}) {
     groups,
     results: ctx.results,
     headerFix: buildHeaderFix(ctx),
+    headersGrade: headersGrade(ctx.results),
     ...summarize(ctx.results),
   };
 }

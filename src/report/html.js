@@ -40,6 +40,10 @@ a{color:var(--accent);text-underline-offset:3px}
 .score{display:flex;align-items:baseline;gap:2px;font-variant-numeric:tabular-nums}
 .score .num{font-size:56px;line-height:1;font-weight:500;letter-spacing:-.03em}
 .score .of{color:var(--muted);font-size:18px}
+.hgrade{margin-left:auto;display:flex;flex-direction:column;align-items:center;min-width:72px;padding:8px 12px;border:1px solid var(--line);border-radius:10px}
+.hgrade .gl{font-size:28px;line-height:1.1;font-weight:600}
+.hgrade .gt{font-size:12px;color:var(--muted)}
+.hgrade.g-a .gl{color:var(--pass,#1a7f37)}.hgrade.g-d .gl,.hgrade.g-f .gl{color:var(--must,#cf222e)}
 .vtext{margin:0;font-size:20px;font-weight:600}
 .vdetail{margin:2px 0 0;color:var(--text-2)}
 .v-ready .num,.v-ready .vtext{color:var(--pass)}
@@ -267,6 +271,7 @@ export function renderHtml(report, { preparedBy = null, preparedFor = null, bran
     <div class="verdict">
       <div class="score" aria-label="Launch score ${score} out of 100"><span class="num">${score}</span><span class="of">/100</span></div>
       <div><p class="vtext">${e(verdict.text)}</p><p class="vdetail">${e(verdict.detail)}</p></div>
+      ${report.headersGrade ? `<div class="hgrade g-${e(report.headersGrade.grade[0].toLowerCase())}" title="${e(report.headersGrade.notes.join(' · ') || 'No points taken off')}"><span class="gl">${e(report.headersGrade.grade)}</span><span class="gt">Headers grade</span></div>` : ''}
     </div>
     <dl class="counts">
       <div class="c-must"><dt>Must fix</dt><dd>${counts.must}</dd></div>
@@ -319,6 +324,13 @@ export function renderHtml(report, { preparedBy = null, preparedFor = null, bran
 
   <h2>Everything we checked <span class="n">${report.results.length}</span></h2>
   <section class="card">${all}</section>
+  ${
+    report.ignored?.length
+      ? `<h2>Ignored <span class="n">${report.ignored.length}</span></h2><ul class="card nice-list">${report.ignored
+          .map((r) => `<li><b>${e(r.title)}</b><span>${e(r.id)} · ${e(r.rule.reason)} (left out of the score by your rules file)</span></li>`)
+          .join('')}</ul>`
+      : ''
+  }
 
   ${
     report.pages?.length > 1

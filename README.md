@@ -113,6 +113,7 @@ Every problem gets one of three colours:
 
 - **Launch score (0 to 100):** more passed checks means a higher score. Serious checks count more. The score stays at **49 or below** while a critical problem is open, so a good number can never hide a leaked key.
 - **Verdict:** `Not ready yet` (must-fix items are open), `Almost ready` (only should-fix items), or `Ready to go live`.
+- **Headers grade (A+ to F):** next to the score, a grade for the security headers, HTTPS and cookies only. It starts at 100, loses points for each gap (no CSP: -25, no HSTS: -20…) and gets small bonus points only from 90 up. Hover over it in the HTML report to see why; the JSON has it as `headersGrade`.
 - **Copy-paste header fix:** if security headers are missing, the report gives the exact lines for your host, for example a `vercel.json` block or a `.htaccess` block. The Content-Security-Policy in it is built from the files your page really loads.
 - **Your name on the report:** add `--prepared-by "Your Agency"` and it appears at the top.
 
@@ -141,7 +142,7 @@ First, GoLive Check works out what kind of site it is looking at, and adds the c
 | 🔒 **HTTPS & domain** | HTTPS works, certificate is valid and not expiring, old TLS 1.0 / 1.1 is off, `http://` moves to `https://`, `www` and non-`www` both work, no `http://` files on the page |
 | 📧 **Email & domain** | SPF, DMARC and DKIM (so your email does not land in spam and nobody can fake it), CAA, domain renewal date, subdomains that point to a deleted service (subdomain takeover, about 30 services; for platforms like GitHub Pages, Heroku and Vercel, where it depends on the case, it says "please verify" instead of guessing) |
 | 🛡 **Security settings** | HSTS (also when it is sent twice), Content-Security-Policy (every policy is graded together: `unsafe-inline`, wildcards, nonces, hashes, `strict-dynamic`, `object-src`, plus `base-uri` / `form-action` tips), clickjacking, nosniff, Referrer-Policy (unsafe values fail; not set is only a note, because browsers default to a safe value), Permissions-Policy (a note), cookie flags (Secure, HttpOnly, valid SameSite, `SameSite=None` without Secure, `__Host-` / `__Secure-` rules, cookies shared with every subdomain), CORS, software versions, debug headers (Symfony profiler, ChromeLogger logs, internal server names), debug pages and database error messages (MySQL, PostgreSQL, Oracle, SQL Server, Tomcat) on any error answer, password prompts (Basic / Digest) on plain `http://`, `security.txt`, server software that no longer gets security fixes (old PHP, Apache 2.2) |
-| 🔑 **Keys & code** | Secret keys in the HTML, the JavaScript and source maps (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, PayPal / Braintree, Facebook and Google OAuth tokens, Teams webhooks, private keys and more), `VITE_` / `NEXT_PUBLIC_` settings with secret names, public source maps, development builds, `localhost` addresses, old libraries with their known CVEs from the OSV database (jQuery, Bootstrap, AngularJS, DOMPurify, and any versioned package from jsDelivr, unpkg or cdnjs), risky third-party scripts (polyfill.io and its sister CDNs bootcdn, bootcss and staticfile, CDN files without an integrity check) |
+| 🔑 **Keys & code** | Secret keys in the HTML, the JavaScript and source maps (AWS, Stripe, OpenAI, Anthropic, Supabase `service_role` / `sb_secret_`, GitHub, Slack, SendGrid, PayPal / Braintree, Facebook and Google OAuth tokens, Teams webhooks, private keys and more), `VITE_` / `NEXT_PUBLIC_` settings with secret names, public source maps, development builds, `localhost` addresses, old libraries with their known CVEs from the OSV database (about 75 libraries found by their version banner, their code, their address or their file hash with the retire.js patterns: jQuery, Bootstrap, AngularJS, Vue, React, DOMPurify, axios…, plus any versioned package from jsDelivr, unpkg or cdnjs; a match found only in the code is marked "probable", and end-of-life versions are named as such), risky third-party scripts (polyfill.io and its sister CDNs bootcdn, bootcss and staticfile, CDN files without an integrity check) |
 | 📂 **Leaked files** | 42 risky files: `.env`, `.git`, `.svn`, `.hg`, `.bzr`, `CVS`, database dumps, site backups, `wp-config.php` / Joomla / Magento config copies, `.htaccess`, `nginx.conf`, `Dockerfile`, logs, `phpinfo`, editor settings. Folder listings (in every folder the page loads files from and the folders above them, on every page the crawler reads, and public storage bucket listings). Full server paths (`/var/www/html/…`, `C:\inetpub\…`) in pages, API answers and every error answer it gets (paths inside a leaked file are part of that file's finding) |
 | 🗝 **Exposed configs & setup pages** | About 130 more GET-only probes converted from nuclei-templates: password and config files (`.git-credentials`, `terraform.tfstate`, `.aws/config`, `appsettings.json`…), debug pages for the stack it detects (Spring actuators, Laravel, WordPress, GraphQL tools, Next/Vite), and unfinished installers that anyone could finish to become admin. At most 60 requests by default, picked for your stack (`--exposures full` for all, `off` for none) |
 | 🚪 **Admin & API doors** | phpMyAdmin, Adminer, Spring Boot actuator, Laravel Telescope, debug consoles, Swagger / OpenAPI docs, GraphQL introspection, admin pages sent along with a redirect to the login, admin logins at the addresses every bot tries first (`/admin`, `/wp-login.php`, `/api/auth/admin/login`…), found with GET, in the public API docs, in the site's code or linked from the home page (a normal customer login is only noted, with tips to protect it). Setup pages that were never finished, so anyone could create the first admin (Ghost, Metabase, Strapi, Joomla). Products that ship with a default account (Grafana, Jenkins, Tomcat Manager, MinIO, SonarQube, RabbitMQ), an open Supabase Studio and the PocketBase admin. It never tries to log in |
@@ -309,8 +310,28 @@ The job summary shows the score and the must-fix list, and each problem appears 
 | `compare` | | An earlier JSON report to compare with |
 | `prepared-for` | | Client name shown on the report |
 | `prepared-by` | | Name shown on the report |
+| `rules-file` | | A rules file: ignore a check, never fail on it, or always fail on it (see below) |
 
 Outputs: `score`, `verdict` (`ready`, `almost` or `not-ready`), `must-fix`, `should-fix` and `report`. For PageSpeed scores, add a repository secret `PAGESPEED_API_KEY` and pass it to the step with `env: PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}`.
+
+### Rules file: ignore, warn or always fail
+
+Some results are accepted risks, or not your job in this pipeline. Put a rules file in your repo (one rule per line, **tab** separated, a reason is required) and pass it with `rules-file:` in the Action or `--rules` on the command line:
+
+```text
+# golive-rules.tsv
+security.permissions	IGNORE	(we use no camera, microphone or location)
+seo.*	WARN	(SEO is checked by the marketing team)
+code.secret.*	FAIL	(a leaked key must always stop the deploy)
+security.hsts	IGNORE	(staging only, production has it)	^https://staging\.
+```
+
+- `IGNORE`: left out of the score and of `fail-on`, but listed under **Ignored**, with your reason, in every report.
+- `WARN`: shown as usual, but never fails the job.
+- `FAIL`: a failed check always fails the job, whatever `fail-on` says.
+- A `*` matches anything (`security.*`). The check ids are in the JSON report. An exact id wins over a wildcard.
+- The optional 4th column is a regex for the site address, so one file can serve staging and production.
+- A mistake in the file stops the run with the line number, before anything is checked.
 
 <br>
 
@@ -435,6 +456,7 @@ Reports
   --brand-url <url>      White-label: your website
   --no-credit            Leave out "Made with GoLive Check"
   --fail-on <level>      critical, high (default), medium, low or none
+  --rules <file>         Rules file: IGNORE, WARN or FAIL per check id (see GitHub Actions)
   -q, --quiet            Only the score and the must-fix list
   --no-color             Turn off colours
 ```
@@ -481,5 +503,5 @@ If GoLive Check saved a launch, a ⭐ helps others find it.
   <br>
   Available for web, API and network penetration testing, and full-stack projects: <a href="https://manishjangra.life">manishjangra.life</a>
   <br><br>
-  Released under the <a href="LICENSE">MIT License</a>. Some detection patterns are adapted from OWASP ZAP and nuclei-templates: see <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>
+  Released under the <a href="LICENSE">MIT License</a>. Some detection patterns are adapted from OWASP ZAP, nuclei-templates and retire.js: see <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>
 </p>
